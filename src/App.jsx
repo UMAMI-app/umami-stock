@@ -753,23 +753,15 @@ function BunsekiView({ sold, stores }) {
 
       {/* フィルター */}
       <div style={{ ...S.formBox, marginBottom: 16 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
-          <div style={S.formGroup}>
-            <label style={S.label}>開始日</label>
-            <input type="date" style={S.input} value={fromDate} onChange={e => setFromDate(e.target.value)} />
-          </div>
-          <div style={S.formGroup}>
-            <label style={S.label}>終了日</label>
-            <input type="date" style={S.input} value={toDate} onChange={e => setToDate(e.target.value)} />
-          </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <input type="date" style={{ ...S.input, flex: 1 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+          <span style={{ color: T.textMuted, fontWeight: 500, flexShrink: 0 }}>〜</span>
+          <input type="date" style={{ ...S.input, flex: 1 }} value={toDate} onChange={e => setToDate(e.target.value)} />
         </div>
-        <div style={S.formGroup}>
-          <label style={S.label}>店舗</label>
-          <select style={S.select} value={filterStore} onChange={e => setFilterStore(e.target.value)}>
-            <option value="all">全店舗</option>
-            {stores.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-          </select>
-        </div>
+        <select style={S.select} value={filterStore} onChange={e => setFilterStore(e.target.value)}>
+          <option value="all">全店舗</option>
+          {stores.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+        </select>
       </div>
 
       {/* サマリー */}
@@ -1080,7 +1072,7 @@ export default function App() {
     catch (e) { showSync("⚠ 削除失敗: " + e.message, T.ageOld, false); }
   };
 
-  // タブ定義（新規開拓削除、店舗マスタ・売上分析追加）
+  // タブ定義（新規開拓削除、売上分析・店舗マスタ追加）
   const TABS = [
     ["zaiko", "在庫"],
     ["nyuka", "入荷予定"],
@@ -1094,6 +1086,7 @@ export default function App() {
       <style>{`
         html, body, #root { margin: 0; min-height: 100%; background: ${T.bg}; }
         * { box-sizing: border-box; }
+        .tab-scroll::-webkit-scrollbar { display: none; }
         button, input, textarea, select { -webkit-tap-highlight-color: transparent; accent-color: ${T.green}; }
         input[type="date"] { color: ${T.green}; accent-color: ${T.green}; }
         input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.75; }
@@ -1106,9 +1099,9 @@ export default function App() {
             <span style={{ ...S.syncText, color: syncColor }}>{syncMsg}</span>
           </header>
 
-          <div style={{ ...S.tabs, flexWrap: "wrap", gap: 6 }}>
+          <div className="tab-scroll" style={{ ...S.tabs, flexWrap: "nowrap", gap: 6, overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none", WebkitOverflowScrolling: "touch" }}>
             {TABS.map(([key, label]) => (
-              <button key={key} style={{ ...S.tab(tab === key), flex: "1 1 auto", minWidth: 60 }} onClick={() => setTab(key)}>
+              <button key={key} style={{ ...S.tab(tab === key), flex: "0 0 auto", whiteSpace: "nowrap" }} onClick={() => setTab(key)}>
                 {label}
               </button>
             ))}
