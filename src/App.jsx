@@ -766,9 +766,6 @@ function BunsekiView({ sold, stores }) {
 
       {/* サマリー */}
       <div style={{ ...S.summaryBox, marginBottom: 16 }}>
-        <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, marginBottom: 12 }}>
-          {filtered.length}件の販売記録
-        </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {[
             ["売上合計", `¥${totalSales.toLocaleString()}`, false],
@@ -1101,7 +1098,7 @@ export default function App() {
 
           <div className="tab-scroll" style={{ ...S.tabs, flexWrap: "nowrap", gap: 6, overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none", WebkitOverflowScrolling: "touch" }}>
             {TABS.map(([key, label]) => (
-              <button key={key} style={{ ...S.tab(tab === key), flex: "0 0 auto", whiteSpace: "nowrap" }} onClick={() => setTab(key)}>
+              <button key={key} style={{ ...S.tab(tab === key), flex: "0 0 auto", whiteSpace: "nowrap", minWidth: 72 }} onClick={() => setTab(key)}>
                 {label}
               </button>
             ))}
