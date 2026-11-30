@@ -28,15 +28,12 @@ async function sbFetch(table, options = {}) {
     Authorization: `Bearer ${SUPABASE_KEY}`,
     "Content-Type": "application/json",
   };
-
   if (method === "POST") headers["Prefer"] = "return=representation";
-
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${params}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
-
   const text = await res.text();
   if (!res.ok) throw new Error(text);
   return text ? JSON.parse(text) : [];
@@ -73,124 +70,105 @@ const toSold = r => ({
   sourceId: r.source_id,
   name: r.name,
   qty: r.qty || "",
-  buy: r.buy || 0,
-  sell: r.sell || 0,
+  buy: r.buy || 0,       // 仕入原価合計
+  sell: r.sell || 0,     // 売上合計
   profit: r.profit || 0,
+  buyUnit: r.buy_unit || 0,   // 仕入単価
+  sellUnit: r.sell_unit || 0, // 販売単価
+  storeId: r.store_id || null,
+  storeName: r.store_name || "",
   soldDate: r.sold_date || "",
 });
 
-// ---- ユーティリティ ----
+const toStore = r => ({
+  id: r.id,
+  name: r.name,
+});
+
+// ---- 数量ユーティリティ（0.01kg精度・整数演算） ----
+function parseQty(qtyStr) {
+  const match = String(qtyStr || "").trim().match(/^([\d.]+)(.*)$/);
+  if (!match) return null;
+  return { num: parseFloat(match[1]), unit: match[2].trim() };
+}
+
+function getQtyUnit(qtyStr) {
+  const p = parseQty(qtyStr);
+  return p ? p.unit : "";
+}
+
+// 整数演算（0.01単位 = 100倍）で浮動小数点誤差を排除
+function toInt(numStr) {
+  return Math.round(parseFloat(numStr) * 100);
+}
+
+function fromInt(n) {
+  const v = n / 100;
+  if (v % 1 === 0) return String(v);
+  // 小数点以下の末尾ゼロを除去しつつ最大2桁
+  return parseFloat(v.toFixed(2)).toString();
+}
+
+function getQtyNumber(qtyStr) {
+  const match = String(qtyStr || "").trim().match(/([\d.]+)/);
+  return match ? parseFloat(match[1]) || 0 : 0;
+}
+
+function subtractQty(currentQty, soldQty) {
+  const current = parseQty(currentQty);
+  const sold = parseQty(soldQty);
+  if (!current || !sold) return currentQty;
+  if (current.unit !== sold.unit) return currentQty;
+  const remaining = toInt(current.num) - toInt(sold.num);
+  if (remaining <= 0) return null;
+  return `${fromInt(remaining)}${current.unit}`;
+}
+
+function addQty(currentQty, restoreQty) {
+  const current = parseQty(currentQty);
+  const restore = parseQty(restoreQty);
+  if (!current || !restore) return currentQty || restoreQty;
+  if (current.unit !== restore.unit) return currentQty || restore;
+  const total = toInt(current.num) + toInt(restore.num);
+  return `${fromInt(total)}${current.unit}`;
+}
+
+// ---- 日付ユーティリティ ----
 function daysSince(dateStr) {
   if (!dateStr) return null;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const base = new Date(dateStr);
-  base.setHours(0, 0, 0, 0);
-
+  const today = new Date(); today.setHours(0,0,0,0);
+  const base = new Date(dateStr); base.setHours(0,0,0,0);
   const diff = Math.round((today - base) / 86400000);
-
   let color = T.ageFresh;
   if (diff >= 7) color = T.ageOld;
   else if (diff >= 3) color = T.ageMid;
-
   let label;
   if (diff <= 0) label = "本日入荷";
   else if (diff === 1) label = "前日入荷";
   else if (diff === 2) label = "二日前";
   else if (diff === 7) label = "一週間前";
   else label = `${diff}日前`;
-
   return { label, color };
 }
 
 function daysLeft(dateStr) {
   if (!dateStr) return null;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const base = new Date(dateStr);
-  base.setHours(0, 0, 0, 0);
-
+  const today = new Date(); today.setHours(0,0,0,0);
+  const base = new Date(dateStr); base.setHours(0,0,0,0);
   const diff = Math.round((base - today) / 86400000);
-
-  let color = T.ageFresh;
-  let label;
-
-  if (diff < 0) {
-    color = T.ageOld;
-    label = "期日超過";
-  } else if (diff === 0) {
-    color = T.ageFresh;
-    label = "今日着";
-  } else if (diff === 1) {
-    color = T.ageFresh;
-    label = "明日着";
-  } else if (diff === 2) {
-    color = T.ageFresh;
-    label = "二日後着";
-  } else if (diff <= 6) {
-    color = T.ageMid;
-    label = `${diff}日後着`;
-  } else {
-    color = T.textMuted;
-    label = `${diff}日後着`;
-  }
-
+  let color = T.ageFresh, label;
+  if (diff < 0) { color = T.ageOld; label = "期日超過"; }
+  else if (diff === 0) { label = "今日着"; }
+  else if (diff === 1) { label = "明日着"; }
+  else if (diff === 2) { label = "二日後着"; }
+  else if (diff <= 6) { color = T.ageMid; label = `${diff}日後着`; }
+  else { color = T.textMuted; label = `${diff}日後着`; }
   return { label, color };
 }
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString("ja-JP", {
-    month: "numeric",
-    day: "numeric",
-    weekday: "short",
-  });
-}
-
-function parseQty(qtyStr) {
-  const match = String(qtyStr || "").trim().match(/^(\d+(?:\.\d+)?)(.*)$/);
-  if (!match) return null;
-
-  return {
-    num: parseFloat(match[1]),
-    unit: match[2].trim(),
-  };
-}
-
-function getQtyNumber(qtyStr) {
-  const match = String(qtyStr || "").trim().match(/(\d+(?:\.\d+)?)/);
-  if (!match) return 1;
-
-  return parseFloat(match[1]) || 1;
-}
-
-function subtractQty(currentQty, soldQty) {
-  const current = parseQty(currentQty);
-  const sold = parseQty(soldQty);
-
-  if (!current || !sold) return currentQty;
-  if (current.unit !== sold.unit) return currentQty;
-
-  const remaining = current.num - sold.num;
-
-  if (remaining <= 0) return "";
-
-  return `${remaining}${current.unit}`;
-}
-
-function addQty(currentQty, restoreQty) {
-  const current = parseQty(currentQty);
-  const restore = parseQty(restoreQty);
-
-  if (!current || !restore) return currentQty || restoreQty;
-  if (current.unit !== restore.unit) return currentQty || restoreQty;
-
-  const total = current.num + restore.num;
-  return `${total}${current.unit}`;
+  return new Date(dateStr).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short" });
 }
 
 function getMonthKey(date = new Date()) {
@@ -199,34 +177,34 @@ function getMonthKey(date = new Date()) {
 
 function isThisMonth(dateStr) {
   if (!dateStr) return false;
-  const d = new Date(dateStr);
-  return getMonthKey(d) === getMonthKey(new Date());
+  return getMonthKey(new Date(dateStr)) === getMonthKey(new Date());
 }
 
 function getThisWeekRange() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
+  const today = new Date(); today.setHours(0,0,0,0);
   const day = today.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
-
-  const monday = new Date(today);
-  monday.setDate(today.getDate() + diffToMonday);
-
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  sunday.setHours(23, 59, 59, 999);
-
+  const monday = new Date(today); monday.setDate(today.getDate() + diffToMonday);
+  const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6); sunday.setHours(23,59,59,999);
   return { monday, sunday };
 }
 
 function isThisWeek(dateStr) {
   if (!dateStr) return false;
-
   const d = new Date(dateStr);
   const { monday, sunday } = getThisWeekRange();
-
   return d >= monday && d <= sunday;
+}
+
+function isInRange(dateStr, from, to) {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (from && d < new Date(from)) return false;
+  if (to) {
+    const toEnd = new Date(to); toEnd.setHours(23,59,59,999);
+    if (d > toEnd) return false;
+  }
+  return true;
 }
 
 function calcSoldSummary(items, mode) {
@@ -234,14 +212,8 @@ function calcSoldSummary(items, mode) {
     if (mode === "week") return isThisWeek(item.soldDate);
     return isThisMonth(item.soldDate);
   });
-
   return filtered.reduce(
-    (acc, item) => {
-      acc.sales += Number(item.sell || 0);
-      acc.profit += Number(item.profit || 0);
-      acc.count += 1;
-      return acc;
-    },
+    (acc, item) => { acc.sales += Number(item.sell || 0); acc.profit += Number(item.profit || 0); acc.count += 1; return acc; },
     { sales: 0, profit: 0, count: 0 }
   );
 }
@@ -256,515 +228,170 @@ const S = {
     padding: "26px 16px 16px",
     boxSizing: "border-box",
   },
-
-  appShell: {
-    width: "100%",
-    maxWidth: 520,
-    margin: "0 auto",
-  },
-
+  appShell: { width: "100%", maxWidth: 520, margin: "0 auto" },
   header: {
-    background: "transparent",
-    borderBottom: "none",
-    padding: "0 4px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 20,
+    background: "transparent", borderBottom: "none", padding: "0 4px",
+    display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20,
   },
-
-  logoImg: {
-    display: "block",
-    width: 185,
-    maxWidth: "72vw",
-    height: "auto",
-  },
-
-  syncText: {
-    fontSize: 11,
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-  },
-
-  tabs: {
-    display: "flex",
-    gap: 4,
-    padding: 0,
-    marginBottom: 18,
-  },
-
+  logoImg: { display: "block", width: 185, maxWidth: "72vw", height: "auto" },
+  syncText: { fontSize: 11, fontWeight: 500, whiteSpace: "nowrap" },
+  tabs: { display: "flex", gap: 4, padding: 0, marginBottom: 18 },
   tab: active => ({
-    flex: "1 1 0",
-    minWidth: 0,
-    height: 36,
-    padding: "0 8px",
-    borderRadius: 999,
+    flex: "1 1 0", minWidth: 0, height: 36, padding: "0 8px", borderRadius: 999,
     border: `1px solid ${T.green}`,
     background: active ? T.green : T.card,
     color: active ? "#fff" : T.green,
-    fontSize: 15,
-    fontWeight: 400,
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    whiteSpace: "nowrap",
-    letterSpacing: "0.03em",
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
-    boxSizing: "border-box",
+    fontSize: 14, fontWeight: 400, cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center",
+    whiteSpace: "nowrap", letterSpacing: "0.03em",
+    fontFamily: "'Noto Sans JP', system-ui, sans-serif", boxSizing: "border-box",
   }),
-
   content: {
-    background: T.panel,
-    border: "none",
-    margin: 0,
-    borderRadius: 44,
-    padding: "22px 18px 26px",
-    minHeight: "calc(100vh - 150px)",
-    boxSizing: "border-box",
+    background: T.panel, border: "none", margin: 0, borderRadius: 44,
+    padding: "22px 18px 26px", minHeight: "calc(100vh - 150px)", boxSizing: "border-box",
   },
-
   sectionHead: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 21,
-    padding: "0 16px",
+    display: "flex", alignItems: "center", justifyContent: "space-between",
+    marginBottom: 21, padding: "0 16px",
   },
-
-  sectionTitle: {
-    fontSize: 30,
-    fontWeight: 600,
-    color: T.green,
-    letterSpacing: "0.02em",
-    lineHeight: 1.1,
-  },
-
+  sectionTitle: { fontSize: 30, fontWeight: 600, color: T.green, letterSpacing: "0.02em", lineHeight: 1.1 },
   btnAddCircle: {
-    width: 25,
-    height: 25,
-    borderRadius: "50%",
-    border: "none",
-    background: T.green,
-    color: "#fff",
-    fontSize: 18,
-    fontWeight: 400,
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 0,
-    lineHeight: "46px",
-    fontFamily: "Arial, system-ui, sans-serif",
+    width: 25, height: 25, borderRadius: "50%", border: "none",
+    background: T.green, color: "#fff", fontSize: 18, fontWeight: 400, cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center",
+    padding: 0, lineHeight: "46px", fontFamily: "Arial, system-ui, sans-serif",
   },
-
-  plusIcon: {
-    display: "block",
-    lineHeight: 1,
-  },
-
+  plusIcon: { display: "block", lineHeight: 1 },
   btnPrimary: {
-    width: "100%",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    padding: "12px 18px",
-    borderRadius: 999,
-    fontSize: 15,
-    fontWeight: 500,
-    cursor: "pointer",
-    border: "none",
-    background: T.green,
-    color: "#fff",
+    width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center",
+    gap: 6, padding: "12px 18px", borderRadius: 999, fontSize: 15, fontWeight: 500,
+    cursor: "pointer", border: "none", background: T.green, color: "#fff",
     fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   btnEdit: {
-    width: "100%",
-    marginTop: 12,
-    padding: "10px 12px",
-    borderRadius: 999,
-    border: `1.5px solid ${T.softBorder}`,
-    background: "rgba(255,255,255,0.55)",
-    color: T.green,
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
+    width: "100%", marginTop: 12, padding: "10px 12px", borderRadius: 999,
+    border: `1.5px solid ${T.softBorder}`, background: "rgba(255,255,255,0.55)",
+    color: T.green, fontSize: 13, fontWeight: 500, cursor: "pointer",
     fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   btnDel: {
-    width: "100%",
-    marginTop: 8,
-    padding: "10px 12px",
-    borderRadius: 999,
-    border: "1.5px solid rgba(229,98,40,0.28)",
-    background: "rgba(229,98,40,0.08)",
-    color: T.ageOld,
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
+    width: "100%", marginTop: 8, padding: "10px 12px", borderRadius: 999,
+    border: "1.5px solid rgba(229,98,40,0.28)", background: "rgba(229,98,40,0.08)",
+    color: T.ageOld, fontSize: 13, fontWeight: 500, cursor: "pointer",
     fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   btnNyuka: {
-    width: "100%",
-    marginTop: 8,
-    padding: "10px 12px",
-    borderRadius: 999,
-    border: `1.5px solid ${T.softBorder}`,
-    background: "rgba(81,104,42,0.08)",
-    color: T.green,
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
+    width: "100%", marginTop: 8, padding: "10px 12px", borderRadius: 999,
+    border: `1.5px solid ${T.softBorder}`, background: "rgba(81,104,42,0.08)",
+    color: T.green, fontSize: 13, fontWeight: 500, cursor: "pointer",
     fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   btnUrl: {
-    display: "block",
-    width: "100%",
-    textAlign: "center",
-    marginTop: 10,
-    padding: "10px 12px",
-    borderRadius: 999,
-    border: `1.5px solid ${T.softBorder}`,
-    background: "rgba(81,104,42,0.06)",
-    color: T.green,
-    fontSize: 13,
-    fontWeight: 500,
-    textDecoration: "none",
-    boxSizing: "border-box",
+    display: "block", width: "100%", textAlign: "center", marginTop: 10,
+    padding: "10px 12px", borderRadius: 999, border: `1.5px solid ${T.softBorder}`,
+    background: "rgba(81,104,42,0.06)", color: T.green, fontSize: 13, fontWeight: 500,
+    textDecoration: "none", boxSizing: "border-box",
   },
-
-  cardGrid: {
-    display: "grid",
-    gridTemplateColumns: "1fr",
-    gap: 16,
-  },
-
-  card: {
-    background: T.card,
-    border: "none",
-    borderRadius: 28,
-    overflow: "hidden",
-    width: "100%",
-    boxSizing: "border-box",
-  },
-
+  cardGrid: { display: "grid", gridTemplateColumns: "1fr", gap: 16 },
+  card: { background: T.card, border: "none", borderRadius: 28, overflow: "hidden", width: "100%", boxSizing: "border-box" },
+  cardOpen: {},
   cardMain: {
-    padding: "16px 16px",
-    cursor: "pointer",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    justifyContent: "flex-start",
-    gap: 5,
+    padding: "16px 16px", cursor: "pointer", display: "flex",
+    flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", gap: 5,
   },
-
-  cardName: {
-    fontSize: 17,
-    fontWeight: 500,
-    color: T.green,
-    lineHeight: 1.35,
-    letterSpacing: "0.01em",
-    wordBreak: "break-word",
-  },
-
-  cardQty: {
-    fontSize: 15,
-    fontWeight: 500,
-    color: T.qty,
-    letterSpacing: "0.02em",
-  },
-
-  cardSubText: {
-    fontSize: 15,
-    fontWeight: 500,
-    color: T.textSub,
-    lineHeight: 1.5,
-  },
-
+  cardName: { fontSize: 17, fontWeight: 500, color: T.green, lineHeight: 1.35, letterSpacing: "0.01em", wordBreak: "break-word" },
+  cardQty: { fontSize: 15, fontWeight: 500, color: T.qty, letterSpacing: "0.02em" },
+  cardSubText: { fontSize: 15, fontWeight: 500, color: T.textSub, lineHeight: 1.5 },
   cardArrow: open => ({
-    width: 25,
-    height: 25,
-    borderRadius: "50%",
-    background: T.green,
-    color: "#fff",
-    display: "grid",
-    placeItems: "center",
-    fontSize: 18,
-    fontWeight: 400,
-    flexShrink: 0,
-    transform: open ? "rotate(180deg)" : "none",
-    transition: "transform .2s ease",
-    lineHeight: 1,
+    width: 25, height: 25, borderRadius: "50%", background: T.green, color: "#fff",
+    display: "grid", placeItems: "center", fontSize: 18, fontWeight: 400, flexShrink: 0,
+    transform: open ? "rotate(180deg)" : "none", transition: "transform .2s ease", lineHeight: 1,
   }),
-
-  cardDetail: {
-    borderTop: `none`,
-    padding: "14px 18px 18px",
-  },
-
+  cardDetail: { borderTop: "none", padding: "14px 18px 18px" },
   detailRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 14,
-    padding: "8px 0",
-    fontSize: 14,
-    borderBottom: "1px solid rgba(81,104,42,0.10)",
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    gap: 14, padding: "8px 0", fontSize: 14, borderBottom: "1px solid rgba(81,104,42,0.10)",
   },
-
-  dk: {
-    color: T.textMuted,
-    fontSize: 12,
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-  },
-
-  dv: {
-    fontWeight: 500,
-    color: T.green,
-    textAlign: "right",
-    wordBreak: "break-word",
-  },
-
-  formBox: {
-    background: T.card,
-    border: "none",
-    borderRadius: 28,
-    padding: 20,
-    marginTop: 0,
-    boxSizing: "border-box",
-  },
-
-  formGrid: {
-    display: "grid",
-    gridTemplateColumns: "1fr",
-    gap: 14,
-  },
-
-  formGroup: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 7,
-  },
-
-  label: {
-    fontSize: 12,
-    fontWeight: 500,
-    color: T.textMuted,
-    letterSpacing: "0.08em",
-  },
-
+  dk: { color: T.textMuted, fontSize: 12, fontWeight: 500, whiteSpace: "nowrap" },
+  dv: { fontWeight: 500, color: T.green, textAlign: "right", wordBreak: "break-word" },
+  formBox: { background: T.card, border: "none", borderRadius: 28, padding: 20, marginTop: 0, boxSizing: "border-box" },
+  formGrid: { display: "grid", gridTemplateColumns: "1fr", gap: 14 },
+  formGroup: { display: "flex", flexDirection: "column", gap: 7 },
+  label: { fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" },
   input: {
-    background: "#fff",
-    border: `1.5px solid ${T.softBorder}`,
-    color: T.green,
-    padding: "10px 14px",
-    borderRadius: 16,
-    fontSize: 16,
-    lineHeight: "22px",
-    height: 46,
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
-    outline: "none",
-    width: "100%",
-    maxWidth: "100%",
-    boxSizing: "border-box",
-    appearance: "none",
-    accentColor: T.green,
+    background: "#fff", border: `1.5px solid ${T.softBorder}`, color: T.green,
+    padding: "10px 14px", borderRadius: 16, fontSize: 16, lineHeight: "22px", height: 46,
+    fontFamily: "'Noto Sans JP', system-ui, sans-serif", outline: "none",
+    width: "100%", maxWidth: "100%", boxSizing: "border-box", appearance: "none", accentColor: T.green,
   },
-
   textarea: {
-    background: "#fff",
-    border: `1.5px solid ${T.softBorder}`,
-    color: T.green,
-    padding: "10px 14px",
-    borderRadius: 16,
-    fontSize: 16,
-    lineHeight: "22px",
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
-    outline: "none",
-    width: "100%",
-    maxWidth: "100%",
-    minHeight: 90,
-    resize: "vertical",
-    boxSizing: "border-box",
+    background: "#fff", border: `1.5px solid ${T.softBorder}`, color: T.green,
+    padding: "10px 14px", borderRadius: 16, fontSize: 16, lineHeight: "22px",
+    fontFamily: "'Noto Sans JP', system-ui, sans-serif", outline: "none",
+    width: "100%", maxWidth: "100%", minHeight: 90, resize: "vertical", boxSizing: "border-box",
   },
-
   select: {
-    background: "#fff",
-    border: `1.5px solid ${T.softBorder}`,
-    color: T.green,
-    padding: "10px 14px",
-    borderRadius: 16,
-    fontSize: 16,
-    lineHeight: "22px",
-    height: 46,
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
-    outline: "none",
-    width: "100%",
-    maxWidth: "100%",
-    boxSizing: "border-box",
+    background: "#fff", border: `1.5px solid ${T.softBorder}`, color: T.green,
+    padding: "10px 14px", borderRadius: 16, fontSize: 16, lineHeight: "22px", height: 46,
+    fontFamily: "'Noto Sans JP', system-ui, sans-serif", outline: "none",
+    width: "100%", maxWidth: "100%", boxSizing: "border-box",
   },
-
-  editInline: {
-    marginTop: 12,
-    display: "flex",
-    flexDirection: "column",
-    gap: 9,
-  },
-
+  editInline: { marginTop: 12, display: "flex", flexDirection: "column", gap: 9 },
   editInput: {
-    padding: "10px 13px",
-    fontSize: 16,
-    lineHeight: "22px",
-    minHeight: 44,
-    borderRadius: 15,
-    border: `1.5px solid ${T.softBorder}`,
-    background: "#fff",
-    color: T.green,
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
-    width: "100%",
-    maxWidth: "100%",
-    boxSizing: "border-box",
-    appearance: "none",
-    accentColor: T.green,
+    padding: "10px 13px", fontSize: 16, lineHeight: "22px", minHeight: 44, borderRadius: 15,
+    border: `1.5px solid ${T.softBorder}`, background: "#fff", color: T.green,
+    fontFamily: "'Noto Sans JP', system-ui, sans-serif", width: "100%", maxWidth: "100%",
+    boxSizing: "border-box", appearance: "none", accentColor: T.green,
   },
-
-  editBtns: {
-    display: "flex",
-    gap: 8,
-  },
-
+  editBtns: { display: "flex", gap: 8 },
   editSave: {
-    flex: 1,
-    padding: "10px 8px",
-    borderRadius: 999,
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
-    background: T.green,
-    color: "#fff",
-    border: "none",
+    flex: 1, padding: "10px 8px", borderRadius: 999, fontSize: 13, fontWeight: 500,
+    cursor: "pointer", background: T.green, color: "#fff", border: "none",
     fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   editCancel: {
-    flex: 1,
-    padding: "10px 8px",
-    borderRadius: 999,
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
-    background: "rgba(255,255,255,0.65)",
-    color: T.textMuted,
-    border: `1.5px solid ${T.softBorder}`,
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+    flex: 1, padding: "10px 8px", borderRadius: 999, fontSize: 13, fontWeight: 500,
+    cursor: "pointer", background: "rgba(255,255,255,0.65)", color: T.textMuted,
+    border: `1.5px solid ${T.softBorder}`, fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   },
-
   empty: {
-    textAlign: "center",
-    padding: "58px 20px",
-    color: T.textMuted,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 12,
-    fontWeight: 500,
+    textAlign: "center", padding: "58px 20px", color: T.textMuted,
+    display: "flex", flexDirection: "column", alignItems: "center", gap: 12, fontWeight: 500,
   },
-
-  profitPos: {
-    color: T.ageFresh,
-    fontWeight: 500,
-  },
-
-  profitNeg: {
-    color: T.ageOld,
-    fontWeight: 500,
-  },
-
-  summaryBox: {
-    background: T.card,
-    border: "none",
-    borderRadius: 28,
-    padding: 18,
-    marginBottom: 16,
-  },
-
-  summaryTabs: {
-    display: "flex",
-    gap: 5,
-    marginBottom: 14,
-  },
-
+  profitPos: { color: T.ageFresh, fontWeight: 500 },
+  profitNeg: { color: T.ageOld, fontWeight: 500 },
+  summaryBox: { background: T.card, border: "none", borderRadius: 28, padding: 18, marginBottom: 16 },
+  summaryTabs: { display: "flex", gap: 5, marginBottom: 14 },
   summaryTab: active => ({
-    flex: 1,
-    padding: "10px 12px",
-    borderRadius: 999,
-    border: `1px solid ${T.green}`,
-    background: active ? T.green : T.card,
-    color: active ? "#fff" : T.green,
-    fontSize: 14,
-    fontWeight: 500,
-    cursor: "pointer",
-    fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+    flex: 1, padding: "10px 12px", borderRadius: 999, border: `1px solid ${T.green}`,
+    background: active ? T.green : T.card, color: active ? "#fff" : T.green,
+    fontSize: 14, fontWeight: 500, cursor: "pointer", fontFamily: "'Noto Sans JP', system-ui, sans-serif",
   }),
-
-  summaryGrid: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: 10,
-  },
-
-  summaryItem: {
-    background: T.bg,
-    borderRadius: 22,
-  },
-
-  summaryLabel: {
-    fontSize: 12,
-    fontWeight: 500,
-    color: T.textMuted,
-    marginBottom: 5,
-  },
-
-  summaryValue: {
-    fontSize: 20,
-    fontWeight: 500,
-    color: T.green,
-  },
+  summaryGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 },
+  summaryItem: { background: T.bg, borderRadius: 22, padding: "12px 14px" },
+  summaryLabel: { fontSize: 12, fontWeight: 500, color: T.textMuted, marginBottom: 5 },
+  summaryValue: { fontSize: 20, fontWeight: 500, color: T.green },
 };
 
 // ---- 汎用カードコンポーネント ----
 function StockCard({ mainContent, subContent, detailContent }) {
   const [open, setOpen] = useState(false);
-
   return (
     <div style={{ ...S.card, ...(open ? S.cardOpen : {}) }}>
       <div style={S.cardMain} onClick={() => setOpen(o => !o)}>
-        <div style={{ width: "100%" }}>
-          {mainContent}
-        </div>
-
+        <div style={{ width: "100%" }}>{mainContent}</div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, width: "100%" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {subContent}
-          </div>
-
+          <div style={{ flex: 1, minWidth: 0 }}>{subContent}</div>
           <span style={S.cardArrow(open)}>↓</span>
         </div>
       </div>
-
       {open && <div style={S.cardDetail}>{detailContent}</div>}
     </div>
   );
 }
 
 // ---- 在庫カード ----
-function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
+function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(item.name);
   const [qty, setQty] = useState(item.qty);
@@ -772,13 +399,19 @@ function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
   const [sell, setSell] = useState(item.sell);
   const [buyDate, setBuyDate] = useState(item.buyDate);
   const [selling, setSelling] = useState(false);
-  const [soldQty, setSoldQty] = useState(item.qty);
-  const [soldSell, setSoldSell] = useState(item.sell);
+  const [soldQty, setSoldQty] = useState("");
+  const [soldBuyUnit, setSoldBuyUnit] = useState("");
+  const [soldSellUnit, setSoldSellUnit] = useState("");
   const [soldDate, setSoldDate] = useState(new Date().toISOString().slice(0, 10));
+  const [soldStoreId, setSoldStoreId] = useState("");
+
   const openSellingForm = () => {
+    const unit = getQtyUnit(item.qty);
     setSoldQty(item.qty || "");
-    setSoldSell(item.sell ? String(item.sell) : "");
+    setSoldBuyUnit(item.buy ? String(item.buy) : "");
+    setSoldSellUnit(item.sell ? String(item.sell) : "");
     setSoldDate(new Date().toISOString().slice(0, 10));
+    setSoldStoreId(stores.length > 0 ? String(stores[0].id) : "");
     setSelling(true);
   };
 
@@ -786,31 +419,31 @@ function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
   const ds = daysSince(item.buyDate);
 
   const handleSave = async () => {
-    await onUpdate(item.id, {
-      name,
-      qty,
-      buy: parseFloat(buy) || 0,
-      sell: parseFloat(sell) || 0,
-      buy_date: buyDate,
-    });
+    await onUpdate(item.id, { name, qty, buy: parseFloat(buy) || 0, sell: parseFloat(sell) || 0, buy_date: buyDate });
     setEditing(false);
+  };
+
+  const handleSoldSubmit = () => {
+    if (!soldStoreId) return alert("販売先店舗を選択してください");
+    const store = stores.find(s => String(s.id) === soldStoreId);
+    onSold(item, {
+      qty: soldQty,
+      buyUnit: parseFloat(soldBuyUnit) || 0,
+      sellUnit: parseFloat(soldSellUnit) || 0,
+      soldDate,
+      storeId: store ? store.id : null,
+      storeName: store ? store.name : "",
+    });
+    setSelling(false);
   };
 
   return (
     <StockCard
-      mainContent={
-        <div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>
-          {item.name}
-        </div>
-      }
+      mainContent={<div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>{item.name}</div>}
       subContent={
         <div style={{ display: "flex", alignItems: "center", gap: 23, overflow: "hidden" }}>
           <span style={S.cardQty}>{item.qty || "—"}</span>
-          {ds && (
-            <span style={{ fontSize: 15, color: ds.color, fontWeight: 500, whiteSpace: "nowrap" }}>
-              {ds.label}
-            </span>
-          )}
+          {ds && <span style={{ fontSize: 15, color: ds.color, fontWeight: 500, whiteSpace: "nowrap" }}>{ds.label}</span>}
         </div>
       }
       detailContent={
@@ -818,18 +451,14 @@ function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
           {[
             ["仕入れ単価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
             ["販売単価", item.sell ? `¥${Number(item.sell).toLocaleString()}` : "—"],
-            [
-              "粗利",
-              item.buy || item.sell ? (
-                <span style={profit > 0 ? S.profitPos : profit < 0 ? S.profitNeg : {}}>
-                  {profit >= 0 ? "+¥" : "¥"}{Number(profit).toLocaleString()}
-                </span>
-              ) : "—",
-            ],
+            ["粗利", item.buy || item.sell ? (
+              <span style={profit > 0 ? S.profitPos : profit < 0 ? S.profitNeg : {}}>
+                {profit >= 0 ? "+¥" : "¥"}{Number(profit).toLocaleString()}
+              </span>
+            ) : "—"],
           ].map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
-              <span style={S.dk}>{k}</span>
-              <span style={S.dv}>{v}</span>
+              <span style={S.dk}>{k}</span><span style={S.dv}>{v}</span>
             </div>
           ))}
 
@@ -851,19 +480,41 @@ function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
 
           {selling ? (
             <div style={S.editInline}>
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売先店舗</div>
+              {stores.length === 0 ? (
+                <div style={{ fontSize: 13, color: T.ageOld, padding: "8px 0" }}>
+                  店舗が登録されていません。店舗マスタから先に登録してください。
+                </div>
+              ) : (
+                <select style={S.editInput} value={soldStoreId} onChange={e => setSoldStoreId(e.target.value)}>
+                  <option value="">店舗を選択</option>
+                  {stores.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                </select>
+              )}
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売数量</div>
               <input
                 style={S.editInput}
                 value={soldQty}
                 onChange={e => setSoldQty(e.target.value)}
-                placeholder="販売数量 例：1kg"
+                placeholder={`例：1.50${getQtyUnit(item.qty) || "kg"}`}
               />
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>仕入単価（税抜）</div>
               <input
                 style={S.editInput}
-                value={soldSell}
-                onChange={e => setSoldSell(e.target.value)}
+                value={soldBuyUnit}
+                onChange={e => setSoldBuyUnit(e.target.value)}
+                type="number"
+                placeholder="仕入単価"
+              />
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売単価（税抜）</div>
+              <input
+                style={S.editInput}
+                value={soldSellUnit}
+                onChange={e => setSoldSellUnit(e.target.value)}
                 type="number"
                 placeholder="販売単価"
               />
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売日</div>
               <input
                 style={S.editInput}
                 value={soldDate}
@@ -871,12 +522,7 @@ function ZaikoCard({ item, onDelete, onUpdate, onSold }) {
                 type="date"
               />
               <div style={S.editBtns}>
-                <button
-                  style={S.editSave}
-                  onClick={() => onSold(item, { qty: soldQty, sell: parseFloat(soldSell) || 0, soldDate })}
-                >
-                  販売済みにする
-                </button>
+                <button style={S.editSave} onClick={handleSoldSubmit}>販売済みにする</button>
                 <button style={S.editCancel} onClick={() => setSelling(false)}>キャンセル</button>
               </div>
             </div>
@@ -902,52 +548,28 @@ function NyukaCard({ item, onDelete, onUpdate, onNyukazumi }) {
   const dl = daysLeft(item.date);
 
   const handleSave = async () => {
-    await onUpdate(item.id, {
-      name,
-      qty,
-      date,
-      place,
-      buy: parseFloat(buy) || 0,
-    });
+    await onUpdate(item.id, { name, qty, date, place, buy: parseFloat(buy) || 0 });
     setEditing(false);
   };
 
   return (
     <StockCard
-      mainContent={
-        <div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>
-          {item.name}
-        </div>
-      }
+      mainContent={<div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>{item.name}</div>}
       subContent={
         <div style={{ display: "flex", alignItems: "center", gap: 18, overflow: "hidden" }}>
           <span style={S.cardQty}>{item.qty || "—"}</span>
-          {dl && (
-            <span style={{ fontSize: 15, color: dl.color, fontWeight: 500, whiteSpace: "nowrap" }}>
-              {dl.label}
-            </span>
-          )}
+          {dl && <span style={{ fontSize: 15, color: dl.color, fontWeight: 500, whiteSpace: "nowrap" }}>{dl.label}</span>}
         </div>
       }
       detailContent={
         <>
           {[
             ["入荷日", formatDate(item.date)],
-            [
-              "受取場所",
-              item.place === "市場"
-                ? "尼崎市場"
-                : item.place === "ヤマト"
-                  ? "ヤマト"
-                  : item.place === "佐川"
-                    ? "佐川"
-                    : item.place || "—",
-            ],
+            ["受取場所", item.place === "市場" ? "尼崎市場" : item.place === "ヤマト" ? "ヤマト" : item.place === "佐川" ? "佐川" : item.place || "—"],
             ["仕入れ単価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
           ].map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
-              <span style={S.dk}>{k}</span>
-              <span style={S.dv}>{v}</span>
+              <span style={S.dk}>{k}</span><span style={S.dv}>{v}</span>
             </div>
           ))}
 
@@ -970,72 +592,7 @@ function NyukaCard({ item, onDelete, onUpdate, onNyukazumi }) {
           ) : (
             <button style={S.btnEdit} onClick={() => setEditing(true)}>編集</button>
           )}
-
           <button style={S.btnNyuka} onClick={() => onNyukazumi(item)}>入荷済み</button>
-          <button style={S.btnDel} onClick={() => onDelete(item.id)}>削除</button>
-        </>
-      }
-    />
-  );
-}
-
-// ---- 新規開拓カード ----
-function KaitakuCard({ item, onDelete, onUpdate }) {
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(item.title);
-  const [memo, setMemo] = useState(item.memo);
-  const [url, setUrl] = useState(item.url);
-
-  const handleSave = async () => {
-    await onUpdate(item.id, { title, memo, url });
-    setEditing(false);
-  };
-
-  return (
-    <StockCard
-      mainContent={
-        <div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>
-          {item.title}
-        </div>
-      }
-      subContent={
-        <div
-          style={{
-            fontSize: 15,
-            color: T.textSub,
-            fontWeight: 500,
-            lineHeight: 1.5,
-            textAlign: "left",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {item.memo || item.url || "詳細なし"}
-        </div>
-      }
-      detailContent={
-        <>
-          {item.url && (
-            <a href={item.url} target="_blank" rel="noreferrer" style={S.btnUrl}>
-              サイトを開く
-            </a>
-          )}
-
-          {editing ? (
-            <div style={S.editInline}>
-              <input style={S.editInput} value={title} onChange={e => setTitle(e.target.value)} placeholder="仕入先・品目" />
-              <input style={S.editInput} type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://..." />
-              <textarea style={{ ...S.editInput, minHeight: 70, resize: "vertical" }} value={memo} onChange={e => setMemo(e.target.value)} placeholder="メモ" />
-              <div style={S.editBtns}>
-                <button style={S.editSave} onClick={handleSave}>保存</button>
-                <button style={S.editCancel} onClick={() => setEditing(false)}>キャンセル</button>
-              </div>
-            </div>
-          ) : (
-            <button style={{ ...S.btnEdit, marginTop: item.url ? 10 : 12 }} onClick={() => setEditing(true)}>編集</button>
-          )}
-
           <button style={S.btnDel} onClick={() => onDelete(item.id)}>削除</button>
         </>
       }
@@ -1047,14 +604,16 @@ function KaitakuCard({ item, onDelete, onUpdate }) {
 function SoldCard({ item, onDelete, onRestore }) {
   return (
     <StockCard
-      mainContent={
-        <div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>
-          {item.name}
-        </div>
-      }
+      mainContent={<div style={{ ...S.cardName, textAlign: "left", width: "100%" }}>{item.name}</div>}
       subContent={
         <div style={{ display: "flex", alignItems: "center", gap: 18, overflow: "hidden" }}>
           <span style={S.cardQty}>{item.qty || "—"}</span>
+          {item.storeName && (
+            <span style={{ fontSize: 13, color: T.textMuted, fontWeight: 500, whiteSpace: "nowrap",
+              background: "rgba(81,104,42,0.08)", borderRadius: 999, padding: "2px 10px" }}>
+              {item.storeName}
+            </span>
+          )}
           <span style={{ fontSize: 15, color: T.textSub, fontWeight: 500, whiteSpace: "nowrap" }}>
             {formatDate(item.soldDate)}
           </span>
@@ -1064,32 +623,235 @@ function SoldCard({ item, onDelete, onRestore }) {
         <>
           {[
             ["商品名", item.name || "—"],
+            ["販売先", item.storeName || "—"],
             ["数量", item.qty || "—"],
+            ["仕入単価", item.buyUnit ? `¥${Number(item.buyUnit).toLocaleString()}` : "—"],
+            ["販売単価", item.sellUnit ? `¥${Number(item.sellUnit).toLocaleString()}` : "—"],
             ["仕入原価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
             ["売上", item.sell ? `¥${Number(item.sell).toLocaleString()}` : "—"],
-            [
-              "粗利",
-              <span style={item.profit > 0 ? S.profitPos : item.profit < 0 ? S.profitNeg : {}}>
-                {item.profit >= 0 ? "+¥" : "¥"}{Number(item.profit).toLocaleString()}
-              </span>,
-            ],
+            ["粗利", <span style={item.profit > 0 ? S.profitPos : item.profit < 0 ? S.profitNeg : {}}>
+              {item.profit >= 0 ? "+¥" : "¥"}{Number(item.profit).toLocaleString()}
+            </span>],
             ["販売日", formatDate(item.soldDate)],
           ].map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
-              <span style={S.dk}>{k}</span>
-              <span style={S.dv}>{v}</span>
+              <span style={S.dk}>{k}</span><span style={S.dv}>{v}</span>
             </div>
           ))}
-
-          <button style={S.btnNyuka} onClick={() => onRestore(item)}>
-            在庫に戻す
-          </button>
-          <button style={S.btnDel} onClick={() => onDelete(item.id)}>
-            削除
-          </button>
+          <button style={S.btnNyuka} onClick={() => onRestore(item)}>在庫に戻す</button>
+          <button style={S.btnDel} onClick={() => onDelete(item.id)}>削除</button>
         </>
       }
     />
+  );
+}
+
+// ---- 店舗マスタ管理画面 ----
+function StoreManager({ stores, onAdd, onDelete }) {
+  const [newName, setNewName] = useState("");
+  const [showForm, setShowForm] = useState(false);
+
+  const handleAdd = async () => {
+    if (!newName.trim()) return alert("店舗名を入力してください");
+    await onAdd(newName.trim());
+    setNewName("");
+    setShowForm(false);
+  };
+
+  return (
+    <div>
+      <div style={S.sectionHead}>
+        <div style={S.sectionTitle}>店舗マスタ</div>
+        <button style={S.btnAddCircle} onClick={() => setShowForm(v => !v)}>＋</button>
+      </div>
+
+      {showForm && (
+        <div style={{ ...S.formBox, marginBottom: 16 }}>
+          <div style={S.formGrid}>
+            <div style={S.formGroup}>
+              <label style={S.label}>店舗名</label>
+              <input style={S.input} value={newName} onChange={e => setNewName(e.target.value)} placeholder="例：なんば飲食店" />
+            </div>
+            <button style={S.btnPrimary} onClick={handleAdd}>追加する</button>
+          </div>
+        </div>
+      )}
+
+      {stores.length === 0 ? (
+        <div style={S.empty}><p>店舗が登録されていません</p></div>
+      ) : (
+        <div style={S.cardGrid}>
+          {stores.map(s => (
+            <div key={s.id} style={{ ...S.card, padding: "14px 18px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 16, fontWeight: 500, color: T.green }}>{s.name}</span>
+              <button
+                style={{ ...S.btnDel, width: "auto", marginTop: 0, padding: "6px 16px", fontSize: 12 }}
+                onClick={() => onDelete(s.id)}
+              >
+                削除
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---- 売上分析画面 ----
+function BunsekiView({ sold, stores }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const firstOfMonth = today.slice(0, 7) + "-01";
+  const [fromDate, setFromDate] = useState(firstOfMonth);
+  const [toDate, setToDate] = useState(today);
+  const [filterStore, setFilterStore] = useState("all");
+
+  const filtered = sold.filter(item => {
+    if (!isInRange(item.soldDate, fromDate, toDate)) return false;
+    if (filterStore !== "all" && String(item.storeId) !== filterStore) return false;
+    return true;
+  });
+
+  const totalSales = filtered.reduce((a, i) => a + Number(i.sell || 0), 0);
+  const totalCost = filtered.reduce((a, i) => a + Number(i.buy || 0), 0);
+  const totalProfit = filtered.reduce((a, i) => a + Number(i.profit || 0), 0);
+  const profitRate = totalSales > 0 ? (totalProfit / totalSales * 100).toFixed(1) : "—";
+
+  // 店舗別集計
+  const byStore = {};
+  filtered.forEach(item => {
+    const key = item.storeName || "未設定";
+    if (!byStore[key]) byStore[key] = { sales: 0, cost: 0, profit: 0, count: 0 };
+    byStore[key].sales += Number(item.sell || 0);
+    byStore[key].cost += Number(item.buy || 0);
+    byStore[key].profit += Number(item.profit || 0);
+    byStore[key].count += 1;
+  });
+
+  // 商品別集計
+  const byProduct = {};
+  filtered.forEach(item => {
+    const key = item.name;
+    if (!byProduct[key]) byProduct[key] = { sales: 0, cost: 0, profit: 0, qty: 0 };
+    byProduct[key].sales += Number(item.sell || 0);
+    byProduct[key].cost += Number(item.buy || 0);
+    byProduct[key].profit += Number(item.profit || 0);
+  });
+
+  const tableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 13 };
+  const thStyle = { textAlign: "left", padding: "8px 10px", color: T.textMuted, fontWeight: 500, fontSize: 11,
+    borderBottom: `1px solid rgba(81,104,42,0.15)` };
+  const tdStyle = { padding: "10px 10px", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500 };
+  const tdNumStyle = { ...tdStyle, textAlign: "right" };
+
+  return (
+    <div>
+      <div style={S.sectionHead}>
+        <div style={S.sectionTitle}>売上分析</div>
+        <div />
+      </div>
+
+      {/* フィルター */}
+      <div style={{ ...S.formBox, marginBottom: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+          <div style={S.formGroup}>
+            <label style={S.label}>開始日</label>
+            <input type="date" style={S.input} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+          </div>
+          <div style={S.formGroup}>
+            <label style={S.label}>終了日</label>
+            <input type="date" style={S.input} value={toDate} onChange={e => setToDate(e.target.value)} />
+          </div>
+        </div>
+        <div style={S.formGroup}>
+          <label style={S.label}>店舗</label>
+          <select style={S.select} value={filterStore} onChange={e => setFilterStore(e.target.value)}>
+            <option value="all">全店舗</option>
+            {stores.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {/* サマリー */}
+      <div style={{ ...S.summaryBox, marginBottom: 16 }}>
+        <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, marginBottom: 12 }}>
+          {filtered.length}件の販売記録
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          {[
+            ["売上合計", `¥${totalSales.toLocaleString()}`, false],
+            ["仕入原価", `¥${totalCost.toLocaleString()}`, false],
+            ["粗利益", `¥${totalProfit.toLocaleString()}`, true],
+            ["粗利益率", profitRate !== "—" ? `${profitRate}%` : "—", false],
+          ].map(([label, val, isProfit]) => (
+            <div key={label} style={S.summaryItem}>
+              <div style={S.summaryLabel}>{label}</div>
+              <div style={{ ...S.summaryValue, ...(isProfit ? (totalProfit >= 0 ? S.profitPos : S.profitNeg) : {}) }}>
+                {val}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 店舗別 */}
+      {Object.keys(byStore).length > 0 && (
+        <div style={{ ...S.formBox, marginBottom: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>店舗別</div>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>店舗</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(byStore).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
+                <tr key={name}>
+                  <td style={tdStyle}>{name}</td>
+                  <td style={tdNumStyle}>¥{d.sales.toLocaleString()}</td>
+                  <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
+                    {d.profit >= 0 ? "+" : ""}¥{d.profit.toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 商品別 */}
+      {Object.keys(byProduct).length > 0 && (
+        <div style={{ ...S.formBox, marginBottom: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>商品別</div>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>商品</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(byProduct).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
+                <tr key={name}>
+                  <td style={tdStyle}>{name}</td>
+                  <td style={tdNumStyle}>¥{d.sales.toLocaleString()}</td>
+                  <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
+                    {d.profit >= 0 ? "+" : ""}¥{d.profit.toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {filtered.length === 0 && (
+        <div style={S.empty}><p>該当する販売データがありません</p></div>
+      )}
+    </div>
   );
 }
 
@@ -1098,8 +860,8 @@ export default function App() {
   const [tab, setTab] = useState("zaiko");
   const [zaiko, setZaiko] = useState([]);
   const [nyuka, setNyuka] = useState([]);
-  const [kaitaku, setKaitaku] = useState([]);
   const [sold, setSold] = useState([]);
+  const [stores, setStores] = useState([]);
   const [soldSummaryMode, setSoldSummaryMode] = useState("month");
 
   const [syncMsg, setSyncMsg] = useState("読み込み中...");
@@ -1107,7 +869,6 @@ export default function App() {
 
   const [showZaikoForm, setShowZaikoForm] = useState(false);
   const [showNyukaForm, setShowNyukaForm] = useState(false);
-  const [showKaitakuForm, setShowKaitakuForm] = useState(false);
 
   const [zName, setZName] = useState("");
   const [zQty, setZQty] = useState("");
@@ -1121,10 +882,6 @@ export default function App() {
   const [nPlace, setNPlace] = useState("");
   const [nBuy, setNBuy] = useState("");
 
-  const [kTitle, setKTitle] = useState("");
-  const [kMemo, setKMemo] = useState("");
-  const [kUrl, setKUrl] = useState("");
-
   const showSync = useCallback((msg, color, auto = true) => {
     setSyncMsg(msg);
     setSyncColor(color);
@@ -1133,106 +890,70 @@ export default function App() {
 
   const loadAll = useCallback(async () => {
     showSync("読み込み中...", T.textMuted, false);
-
     try {
-      const [z, n, k, s] = await Promise.all([
+      const [z, n, s, st] = await Promise.all([
         sbFetch("zaiko", { params: "?order=id.asc" }),
         sbFetch("nyuka", { params: "?order=date.asc" }),
-        sbFetch("kaitaku", { params: "?order=id.asc" }),
         sbFetch("sold", { params: "?order=sold_date.desc" }),
+        sbFetch("stores", { params: "?order=id.asc" }),
       ]);
-
       setZaiko(z.map(toZaiko));
       setNyuka(n.map(toNyuka));
-      setKaitaku(k.map(toKaitaku));
       setSold(s.map(toSold));
-
+      setStores(st.map(toStore));
       showSync("✓ 同期済み", T.ageFresh);
     } catch (e) {
       showSync("⚠ 読み込み失敗: " + e.message, T.ageOld, false);
     }
   }, [showSync]);
 
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+  useEffect(() => { loadAll(); }, [loadAll]);
 
   // ---- 在庫CRUD ----
   const addZaiko = async () => {
     if (!zName.trim()) return alert("品目を入力してください");
-
     showSync("保存中...", T.textMuted, false);
-
     try {
       await sbFetch("zaiko", {
         method: "POST",
-        body: {
-          id: Date.now(),
-          name: zName,
-          qty: zQty,
-          buy: parseFloat(zBuy) || 0,
-          sell: parseFloat(zSell) || 0,
-          buy_date: zDate || new Date().toISOString().slice(0, 10),
-        },
+        body: { id: Date.now(), name: zName, qty: zQty, buy: parseFloat(zBuy) || 0, sell: parseFloat(zSell) || 0, buy_date: zDate || new Date().toISOString().slice(0, 10) },
       });
-
-      setZName("");
-      setZQty("");
-      setZBuy("");
-      setZSell("");
-      setZDate("");
+      setZName(""); setZQty(""); setZBuy(""); setZSell(""); setZDate("");
       setShowZaikoForm(false);
       await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
+    } catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
   };
 
   const deleteZaiko = async id => {
     if (!confirm("削除しますか？")) return;
-
     showSync("削除中...", T.textMuted, false);
-
-    try {
-      await sbFetch("zaiko", { method: "DELETE", params: `?id=eq.${id}` });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 削除失敗", T.ageOld, false);
-    }
+    try { await sbFetch("zaiko", { method: "DELETE", params: `?id=eq.${id}` }); await loadAll(); }
+    catch (e) { showSync("⚠ 削除失敗", T.ageOld, false); }
   };
 
   const updateZaiko = async (id, data) => {
     showSync("保存中...", T.textMuted, false);
-
-    try {
-      await sbFetch("zaiko", {
-        method: "PATCH",
-        params: `?id=eq.${id}`,
-        body: data,
-      });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
+    try { await sbFetch("zaiko", { method: "PATCH", params: `?id=eq.${id}`, body: data }); await loadAll(); }
+    catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
   };
 
-  const handleSold = async (item, sale) => {
-    if (!sale.qty.trim()) return alert("販売数量を入力してください");
+  // ---- 販売処理（0.01kg精度・単価・店舗対応） ----
+  const handleSold = async (item, { qty, buyUnit, sellUnit, soldDate, storeId, storeName }) => {
+    if (!qty.trim()) return alert("販売数量を入力してください");
     if (!confirm(`「${item.name}」を販売済みにしますか？`)) return;
-
     showSync("販売処理中...", T.textMuted, false);
-
     try {
-      const soldQtyNum = getQtyNumber(sale.qty);
+      // 整数演算で0.01kg精度を保証
+      const qtyNum = getQtyNumber(qty);
+      const buyUnitNum = Number(buyUnit || 0);
+      const sellUnitNum = Number(sellUnit || 0);
 
-      const buyUnitPrice = Number(item.buy || 0);
-      const sellUnitPrice = Number(sale.sell || item.sell || 0);
+      // 金額計算（端数は四捨五入）
+      const sales = Math.round(sellUnitNum * qtyNum * 100) / 100;
+      const cost = Math.round(buyUnitNum * qtyNum * 100) / 100;
+      const profit = Math.round((sales - cost) * 100) / 100;
 
-      const sales = sellUnitPrice * soldQtyNum;
-      const cost = buyUnitPrice * soldQtyNum;
-      const profit = sales - cost;
-
-      const remainingQty = subtractQty(item.qty, sale.qty);
+      const remainingQty = subtractQty(item.qty, qty);
 
       await sbFetch("sold", {
         method: "POST",
@@ -1240,287 +961,143 @@ export default function App() {
           id: Date.now(),
           source_id: item.id,
           name: item.name,
-          qty: sale.qty,
+          qty,
           buy: cost,
           sell: sales,
           profit,
-          sold_date: sale.soldDate || new Date().toISOString().slice(0, 10),
+          buy_unit: buyUnitNum,
+          sell_unit: sellUnitNum,
+          store_id: storeId,
+          store_name: storeName,
+          sold_date: soldDate || new Date().toISOString().slice(0, 10),
         },
       });
 
       if (!remainingQty) {
-        await sbFetch("zaiko", {
-          method: "DELETE",
-          params: `?id=eq.${item.id}`,
-        });
+        await sbFetch("zaiko", { method: "DELETE", params: `?id=eq.${item.id}` });
       } else {
-        await sbFetch("zaiko", {
-          method: "PATCH",
-          params: `?id=eq.${item.id}`,
-          body: { qty: remainingQty },
-        });
+        await sbFetch("zaiko", { method: "PATCH", params: `?id=eq.${item.id}`, body: { qty: remainingQty } });
       }
 
       setTab("sold");
       await loadAll();
-    } catch (e) {
-      showSync("⚠ 販売処理失敗: " + e.message, T.ageOld, false);
-    }
+    } catch (e) { showSync("⚠ 販売処理失敗: " + e.message, T.ageOld, false); }
   };
 
   // ---- 入荷予定CRUD ----
   const addNyuka = async () => {
     if (!nName.trim()) return alert("品目を入力してください");
     if (!nPlace) return alert("受取場所を選択してください");
-
     showSync("保存中...", T.textMuted, false);
-
     try {
       await sbFetch("nyuka", {
         method: "POST",
-        body: {
-          id: Date.now(),
-          name: nName,
-          qty: nQty,
-          date: nDate,
-          place: nPlace,
-          buy: parseFloat(nBuy) || 0,
-        },
+        body: { id: Date.now(), name: nName, qty: nQty, date: nDate, place: nPlace, buy: parseFloat(nBuy) || 0 },
       });
-
-      setNName("");
-      setNQty("");
-      setNDate("");
-      setNPlace("");
-      setNBuy("");
+      setNName(""); setNQty(""); setNDate(""); setNPlace(""); setNBuy("");
       setShowNyukaForm(false);
       await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
+    } catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
   };
 
   const deleteNyuka = async id => {
     if (!confirm("削除しますか？")) return;
-
     showSync("削除中...", T.textMuted, false);
-
-    try {
-      await sbFetch("nyuka", { method: "DELETE", params: `?id=eq.${id}` });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 削除失敗", T.ageOld, false);
-    }
+    try { await sbFetch("nyuka", { method: "DELETE", params: `?id=eq.${id}` }); await loadAll(); }
+    catch (e) { showSync("⚠ 削除失敗", T.ageOld, false); }
   };
 
   const updateNyuka = async (id, data) => {
     showSync("保存中...", T.textMuted, false);
-
-    try {
-      await sbFetch("nyuka", {
-        method: "PATCH",
-        params: `?id=eq.${id}`,
-        body: data,
-      });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
+    try { await sbFetch("nyuka", { method: "PATCH", params: `?id=eq.${id}`, body: data }); await loadAll(); }
+    catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
   };
 
   const handleNyukazumi = async item => {
     if (!confirm("入荷済みにしますか？")) return;
-
     showSync("処理中...", T.textMuted, false);
-
     try {
       await sbFetch("zaiko", {
         method: "POST",
-        body: {
-          id: Date.now(),
-          name: item.name,
-          qty: item.qty,
-          buy: item.buy,
-          sell: 0,
-          buy_date: item.date || new Date().toISOString().slice(0, 10),
-        },
+        body: { id: Date.now(), name: item.name, qty: item.qty, buy: item.buy, sell: 0, buy_date: item.date || new Date().toISOString().slice(0, 10) },
       });
-
-      await sbFetch("nyuka", {
-        method: "DELETE",
-        params: `?id=eq.${item.id}`,
-      });
-
+      await sbFetch("nyuka", { method: "DELETE", params: `?id=eq.${item.id}` });
       await loadAll();
-    } catch (e) {
-      showSync("⚠ 処理失敗: " + e.message, T.ageOld, false);
-    }
-  };
-
-  // ---- 新規開拓CRUD ----
-  const addKaitaku = async () => {
-    if (!kTitle.trim()) return alert("仕入先・品目を入力してください");
-
-    showSync("保存中...", T.textMuted, false);
-
-    try {
-      await sbFetch("kaitaku", {
-        method: "POST",
-        body: {
-          id: Date.now(),
-          title: kTitle,
-          memo: kMemo,
-          url: kUrl,
-        },
-      });
-
-      setKTitle("");
-      setKMemo("");
-      setKUrl("");
-      setShowKaitakuForm(false);
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
-  };
-
-  const deleteKaitaku = async id => {
-    if (!confirm("削除しますか？")) return;
-
-    showSync("削除中...", T.textMuted, false);
-
-    try {
-      await sbFetch("kaitaku", { method: "DELETE", params: `?id=eq.${id}` });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 削除失敗", T.ageOld, false);
-    }
-  };
-
-  const updateKaitaku = async (id, data) => {
-    showSync("保存中...", T.textMuted, false);
-
-    try {
-      await sbFetch("kaitaku", {
-        method: "PATCH",
-        params: `?id=eq.${id}`,
-        body: data,
-      });
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 保存失敗: " + e.message, T.ageOld, false);
-    }
+    } catch (e) { showSync("⚠ 処理失敗: " + e.message, T.ageOld, false); }
   };
 
   // ---- 販売済みCRUD ----
   const deleteSold = async id => {
     if (!confirm("販売済みデータを削除しますか？")) return;
-
     showSync("削除中...", T.textMuted, false);
-
-    try {
-      await sbFetch("sold", {
-        method: "DELETE",
-        params: `?id=eq.${id}`,
-      });
-
-      await loadAll();
-    } catch (e) {
-      showSync("⚠ 削除失敗: " + e.message, T.ageOld, false);
-    }
+    try { await sbFetch("sold", { method: "DELETE", params: `?id=eq.${id}` }); await loadAll(); }
+    catch (e) { showSync("⚠ 削除失敗: " + e.message, T.ageOld, false); }
   };
 
   const restoreSold = async item => {
     if (!confirm(`「${item.name}」を在庫に戻しますか？`)) return;
-
     showSync("在庫に戻しています...", T.textMuted, false);
-
     try {
       const qtyNum = getQtyNumber(item.qty);
-
-      const buyUnitPrice = qtyNum ? Number(item.buy || 0) / qtyNum : 0;
-      const sellUnitPrice = qtyNum ? Number(item.sell || 0) / qtyNum : 0;
+      const buyUnitPrice = item.buyUnit || (qtyNum ? Number(item.buy || 0) / qtyNum : 0);
+      const sellUnitPrice = item.sellUnit || (qtyNum ? Number(item.sell || 0) / qtyNum : 0);
 
       const existing = zaiko.find(z => {
         const sameSource = item.sourceId && z.id === item.sourceId;
         const sameName = z.name === item.name;
         const sameBuy = Number(z.buy || 0) === Number(buyUnitPrice || 0);
-        const sameSell = Number(z.sell || 0) === Number(sellUnitPrice || 0);
-
-        return sameSource || (sameName && sameBuy && sameSell);
+        return sameSource || (sameName && sameBuy);
       });
 
       if (existing) {
         const newQty = addQty(existing.qty, item.qty);
-
-        await sbFetch("zaiko", {
-          method: "PATCH",
-          params: `?id=eq.${existing.id}`,
-          body: {
-            qty: newQty,
-            buy: buyUnitPrice,
-            sell: sellUnitPrice,
-          },
-        });
+        await sbFetch("zaiko", { method: "PATCH", params: `?id=eq.${existing.id}`, body: { qty: newQty, buy: buyUnitPrice, sell: sellUnitPrice } });
       } else {
         await sbFetch("zaiko", {
           method: "POST",
-          body: {
-            id: Date.now(),
-            name: item.name,
-            qty: item.qty,
-            buy: buyUnitPrice,
-            sell: sellUnitPrice,
-            buy_date: new Date().toISOString().slice(0, 10),
-          },
+          body: { id: Date.now(), name: item.name, qty: item.qty, buy: buyUnitPrice, sell: sellUnitPrice, buy_date: new Date().toISOString().slice(0, 10) },
         });
       }
-
-      await sbFetch("sold", {
-        method: "DELETE",
-        params: `?id=eq.${item.id}`,
-      });
-
+      await sbFetch("sold", { method: "DELETE", params: `?id=eq.${item.id}` });
       setTab("zaiko");
       await loadAll();
-    } catch (e) {
-      showSync("⚠ 在庫戻し失敗: " + e.message, T.ageOld, false);
-    }
+    } catch (e) { showSync("⚠ 在庫戻し失敗: " + e.message, T.ageOld, false); }
   };
+
+  // ---- 店舗CRUD ----
+  const addStore = async (name) => {
+    showSync("保存中...", T.textMuted, false);
+    try {
+      await sbFetch("stores", { method: "POST", body: { id: Date.now(), name } });
+      await loadAll();
+    } catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
+  };
+
+  const deleteStore = async id => {
+    if (!confirm("この店舗を削除しますか？")) return;
+    showSync("削除中...", T.textMuted, false);
+    try { await sbFetch("stores", { method: "DELETE", params: `?id=eq.${id}` }); await loadAll(); }
+    catch (e) { showSync("⚠ 削除失敗: " + e.message, T.ageOld, false); }
+  };
+
+  // タブ定義（新規開拓削除、店舗マスタ・売上分析追加）
+  const TABS = [
+    ["zaiko", "在庫"],
+    ["nyuka", "入荷予定"],
+    ["sold", "販売済み"],
+    ["bunseki", "売上分析"],
+    ["stores", "店舗"],
+  ];
 
   return (
     <>
-      <style>
-        {`
-          html, body, #root {
-            margin: 0;
-            min-height: 100%;
-            background: ${T.bg};
-          }
-
-          * {
-            box-sizing: border-box;
-          }
-
-          button,
-          input,
-          textarea,
-          select {
-            -webkit-tap-highlight-color: transparent;
-            accent-color: ${T.green};
-          }
-
-          input[type="date"] {
-            color: ${T.green};
-            accent-color: ${T.green};
-          }
-
-          input[type="date"]::-webkit-calendar-picker-indicator {
-            cursor: pointer;
-            opacity: 0.75;
-          }
-        `}
-      </style>
+      <style>{`
+        html, body, #root { margin: 0; min-height: 100%; background: ${T.bg}; }
+        * { box-sizing: border-box; }
+        button, input, textarea, select { -webkit-tap-highlight-color: transparent; accent-color: ${T.green}; }
+        input[type="date"] { color: ${T.green}; accent-color: ${T.green}; }
+        input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.75; }
+      `}</style>
 
       <div style={S.body}>
         <div style={S.appShell}>
@@ -1529,29 +1106,22 @@ export default function App() {
             <span style={{ ...S.syncText, color: syncColor }}>{syncMsg}</span>
           </header>
 
-          <div style={S.tabs}>
-            {[
-              ["zaiko", "在庫"],
-              ["nyuka", "入荷予定"],
-              ["kaitaku", "新規開拓"],
-              ["sold", "販売済み"],
-            ].map(([key, label]) => (
-              <button key={key} style={S.tab(tab === key)} onClick={() => setTab(key)}>
+          <div style={{ ...S.tabs, flexWrap: "wrap", gap: 6 }}>
+            {TABS.map(([key, label]) => (
+              <button key={key} style={{ ...S.tab(tab === key), flex: "1 1 auto", minWidth: 60 }} onClick={() => setTab(key)}>
                 {label}
               </button>
             ))}
           </div>
 
           <div style={S.content}>
+            {/* 在庫タブ */}
             {tab === "zaiko" && (
               <div>
                 <div style={S.sectionHead}>
                   <div style={S.sectionTitle}>在庫</div>
-                  <button style={S.btnAddCircle} onClick={() => setShowZaikoForm(v => !v)}>
-                    ＋
-                  </button>
+                  <button style={S.btnAddCircle} onClick={() => setShowZaikoForm(v => !v)}>＋</button>
                 </div>
-
                 {showZaikoForm ? (
                   <div style={S.formBox}>
                     <div style={S.formGrid}>
@@ -1568,38 +1138,29 @@ export default function App() {
                         <input type="date" style={S.input} value={zDate} onChange={e => setZDate(e.target.value)} />
                       </div>
                       <div style={S.formGroup}>
-                        <label style={S.label}>仕入れ単価（円）</label>
+                        <label style={S.label}>仕入れ単価（円・税抜）</label>
                         <input type="number" style={S.input} value={zBuy} onChange={e => setZBuy(e.target.value)} placeholder="0" />
                       </div>
                       <div style={S.formGroup}>
-                        <label style={S.label}>販売単価（円）</label>
+                        <label style={S.label}>販売単価（円・税抜）</label>
                         <input type="number" style={S.input} value={zSell} onChange={e => setZSell(e.target.value)} placeholder="0" />
                       </div>
-                      <button style={S.btnPrimary} onClick={addZaiko}>
-                        追加する
-                      </button>
+                      <button style={S.btnPrimary} onClick={addZaiko}>追加する</button>
                     </div>
                   </div>
                 ) : zaiko.length === 0 ? (
-                  <div style={S.empty}>
-                    <p>在庫データなし</p>
-                  </div>
+                  <div style={S.empty}><p>在庫データなし</p></div>
                 ) : (
                   <div style={S.cardGrid}>
                     {zaiko.map(item => (
-                      <ZaikoCard
-                        key={item.id}
-                        item={item}
-                        onDelete={deleteZaiko}
-                        onUpdate={updateZaiko}
-                        onSold={handleSold}
-                      />
+                      <ZaikoCard key={item.id} item={item} stores={stores} onDelete={deleteZaiko} onUpdate={updateZaiko} onSold={handleSold} />
                     ))}
                   </div>
                 )}
               </div>
             )}
 
+            {/* 入荷予定タブ */}
             {tab === "nyuka" && (
               <div>
                 <div style={S.sectionHead}>
@@ -1608,225 +1169,94 @@ export default function App() {
                     <span style={S.plusIcon}>＋</span>
                   </button>
                 </div>
-
                 {showNyukaForm ? (
                   <div style={S.formBox}>
                     <div style={S.formGrid}>
                       <div style={S.formGroup}>
                         <label style={S.label}>品目</label>
-                        <input
-                          style={S.input}
-                          value={nName}
-                          onChange={e => setNName(e.target.value)}
-                          placeholder="例：とうもろこし…"
-                        />
+                        <input style={S.input} value={nName} onChange={e => setNName(e.target.value)} placeholder="例：とうもろこし…" />
                       </div>
-
                       <div style={S.formGroup}>
                         <label style={S.label}>数量</label>
-                        <input
-                          style={S.input}
-                          value={nQty}
-                          onChange={e => setNQty(e.target.value)}
-                          placeholder="例：50本"
-                        />
+                        <input style={S.input} value={nQty} onChange={e => setNQty(e.target.value)} placeholder="例：50本" />
                       </div>
-
                       <div style={S.formGroup}>
                         <label style={S.label}>入荷日</label>
-                        <input
-                          type="date"
-                          style={S.input}
-                          value={nDate}
-                          onChange={e => setNDate(e.target.value)}
-                        />
+                        <input type="date" style={S.input} value={nDate} onChange={e => setNDate(e.target.value)} />
                       </div>
-
                       <div style={S.formGroup}>
                         <label style={S.label}>受取場所</label>
-                        <select
-                          style={S.select}
-                          value={nPlace}
-                          onChange={e => setNPlace(e.target.value)}
-                        >
+                        <select style={S.select} value={nPlace} onChange={e => setNPlace(e.target.value)}>
                           <option value="">選択してください</option>
                           <option value="市場">市場</option>
                           <option value="ヤマト">ヤマト</option>
                           <option value="佐川">佐川</option>
                         </select>
                       </div>
-
                       <div style={S.formGroup}>
                         <label style={S.label}>仕入れ単価（円）</label>
-                        <input
-                          type="number"
-                          style={S.input}
-                          value={nBuy}
-                          onChange={e => setNBuy(e.target.value)}
-                          placeholder="0"
-                        />
+                        <input type="number" style={S.input} value={nBuy} onChange={e => setNBuy(e.target.value)} placeholder="0" />
                       </div>
-
-                      <button style={S.btnPrimary} onClick={addNyuka}>
-                        追加する
-                      </button>
+                      <button style={S.btnPrimary} onClick={addNyuka}>追加する</button>
                     </div>
                   </div>
                 ) : nyuka.length === 0 ? (
-                  <div style={S.empty}>
-                    <p>入荷予定データなし</p>
-                  </div>
+                  <div style={S.empty}><p>入荷予定データなし</p></div>
                 ) : (
                   <div style={S.cardGrid}>
                     {nyuka.map(item => (
-                      <NyukaCard
-                        key={item.id}
-                        item={item}
-                        onDelete={deleteNyuka}
-                        onUpdate={updateNyuka}
-                        onNyukazumi={handleNyukazumi}
-                      />
+                      <NyukaCard key={item.id} item={item} onDelete={deleteNyuka} onUpdate={updateNyuka} onNyukazumi={handleNyukazumi} />
                     ))}
                   </div>
                 )}
               </div>
             )}
 
-            {tab === "kaitaku" && (
-              <div>
-                <div style={S.sectionHead}>
-                  <div style={S.sectionTitle}>新規開拓</div>
-                  <button style={S.btnAddCircle} onClick={() => setShowKaitakuForm(v => !v)}>
-                    <span style={S.plusIcon}>＋</span>
-                  </button>
-                </div>
-
-                {showKaitakuForm ? (
-                  <div style={S.formBox}>
-                    <div style={S.formGrid}>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>仕入先・品目</label>
-                        <input
-                          style={S.input}
-                          value={kTitle}
-                          onChange={e => setKTitle(e.target.value)}
-                          placeholder="例：淡路島たまねぎ"
-                        />
-                      </div>
-
-                      <div style={S.formGroup}>
-                        <label style={S.label}>URL</label>
-                        <input
-                          type="url"
-                          style={S.input}
-                          value={kUrl}
-                          onChange={e => setKUrl(e.target.value)}
-                          placeholder="https://..."
-                        />
-                      </div>
-
-                      <div style={S.formGroup}>
-                        <label style={S.label}>メモ・詳細</label>
-                        <textarea
-                          style={S.textarea}
-                          value={kMemo}
-                          onChange={e => setKMemo(e.target.value)}
-                          placeholder="産地、特徴、連絡先、価格感など…"
-                        />
-                      </div>
-
-                      <button style={S.btnPrimary} onClick={addKaitaku}>
-                        追加する
-                      </button>
-                    </div>
-                  </div>
-                ) : kaitaku.length === 0 ? (
-                  <div style={S.empty}>
-                    <p>新規開拓メモなし</p>
-                  </div>
-                ) : (
-                  <div style={S.cardGrid}>
-                    {kaitaku.map(item => (
-                      <KaitakuCard
-                        key={item.id}
-                        item={item}
-                        onDelete={deleteKaitaku}
-                        onUpdate={updateKaitaku}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
+            {/* 販売済みタブ */}
             {tab === "sold" && (() => {
               const summary = calcSoldSummary(sold, soldSummaryMode);
-
               return (
                 <div>
                   <div style={S.sectionHead}>
                     <div style={S.sectionTitle}>販売済み</div>
-                    <button style={{ ...S.btnAddCircle, visibility: "hidden", pointerEvents: "none" }}>
-                      +
-                    </button>
+                    <button style={{ ...S.btnAddCircle, visibility: "hidden", pointerEvents: "none" }}>+</button>
                   </div>
-
                   <div style={S.summaryBox}>
                     <div style={S.summaryTabs}>
-                      <button
-                        style={S.summaryTab(soldSummaryMode === "month")}
-                        onClick={() => setSoldSummaryMode("month")}
-                      >
-                        今月
-                      </button>
-                      <button
-                        style={S.summaryTab(soldSummaryMode === "week")}
-                        onClick={() => setSoldSummaryMode("week")}
-                      >
-                        今週
-                      </button>
+                      <button style={S.summaryTab(soldSummaryMode === "month")} onClick={() => setSoldSummaryMode("month")}>今月</button>
+                      <button style={S.summaryTab(soldSummaryMode === "week")} onClick={() => setSoldSummaryMode("week")}>今週</button>
                     </div>
-
                     <div style={S.summaryGrid}>
                       <div style={S.summaryItem}>
-                        <div style={S.summaryLabel}>
-                          {soldSummaryMode === "month" ? "今月売上" : "今週売上"}
-                        </div>
-                        <div style={S.summaryValue}>
-                          ¥{summary.sales.toLocaleString()}
-                        </div>
+                        <div style={S.summaryLabel}>{soldSummaryMode === "month" ? "今月売上" : "今週売上"}</div>
+                        <div style={S.summaryValue}>¥{summary.sales.toLocaleString()}</div>
                       </div>
-
                       <div style={S.summaryItem}>
-                        <div style={S.summaryLabel}>
-                          {soldSummaryMode === "month" ? "今月粗利" : "今週粗利"}
-                        </div>
+                        <div style={S.summaryLabel}>{soldSummaryMode === "month" ? "今月粗利" : "今週粗利"}</div>
                         <div style={{ ...S.summaryValue, ...(summary.profit >= 0 ? S.profitPos : S.profitNeg) }}>
                           ¥{summary.profit.toLocaleString()}
                         </div>
                       </div>
                     </div>
                   </div>
-
                   {sold.length === 0 ? (
-                    <div style={S.empty}>
-                      <p>販売済みデータなし</p>
-                    </div>
+                    <div style={S.empty}><p>販売済みデータなし</p></div>
                   ) : (
                     <div style={S.cardGrid}>
                       {sold.map(item => (
-                        <SoldCard
-                          key={item.id}
-                          item={item}
-                          onDelete={deleteSold}
-                          onRestore={restoreSold}
-                        />
+                        <SoldCard key={item.id} item={item} onDelete={deleteSold} onRestore={restoreSold} />
                       ))}
                     </div>
                   )}
                 </div>
               );
             })()}
+
+            {/* 売上分析タブ */}
+            {tab === "bunseki" && <BunsekiView sold={sold} stores={stores} />}
+
+            {/* 店舗マスタタブ */}
+            {tab === "stores" && <StoreManager stores={stores} onAdd={addStore} onDelete={deleteStore} />}
           </div>
         </div>
       </div>
