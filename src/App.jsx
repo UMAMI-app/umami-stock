@@ -519,12 +519,12 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
           ))}
 
           {editing ? (
-            <div style={{ marginBottom: 4 }}>
+            <div style={{ marginBottom: 4, marginTop: 28 }}>
               <div style={S.fRow}><span style={S.fLabel}>品目</span><input style={S.fInput} value={name} onChange={e => setName(e.target.value)} placeholder="品目" /></div>
               <div style={S.fRow}><span style={S.fLabel}>数量</span><input style={S.fInput} value={qty} onChange={e => setQty(e.target.value)} placeholder="数量" /></div>
               <div style={S.fRow}><span style={S.fLabel}>仕入単価</span><input style={S.fInput} type="number" value={buy} onChange={e => setBuy(e.target.value)} placeholder="0" /></div>
               <div style={S.fRow}><span style={S.fLabel}>販売単価</span><input style={S.fInput} type="number" value={sell} onChange={e => setSell(e.target.value)} placeholder="0" /></div>
-              <div style={S.fRow}><span style={S.fLabel}>仕入日</span><input style={S.fInput} type="date" value={buyDate} onChange={e => setBuyDate(e.target.value)} /></div>
+              <div style={{ ...S.fRow, marginBottom: 28 }}><span style={S.fLabel}>仕入日</span><input style={S.fInput} type="date" value={buyDate} onChange={e => setBuyDate(e.target.value)} /></div>
               <div style={S.editBtns}>
                 <button style={S.editSave} onClick={handleSave}>保存</button>
                 <button style={S.editCancel} onClick={() => setEditing(false)}>キャンセル</button>
@@ -535,7 +535,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
           )}
 
           {selling ? (
-            <div style={{ marginBottom: 4 }}>
+            <div style={{ marginBottom: 4, marginTop: 28 }}>
               {(() => {
                 const qtyUnit = getQtyUnit(item.qty) || "kg";
                 const uLabel = isPcUnit(qtyUnit) ? qtyUnit : "kg";
@@ -570,7 +570,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
                     <input style={S.fInput} type="number" value={soldSellUnit} onChange={e => setSoldSellUnit(e.target.value)} placeholder="0" />
                     <span style={S.fUnit}>円/{uLabel}</span>
                   </div>
-                  <div style={S.fRow}>
+                  <div style={{ ...S.fRow, marginBottom: 28 }}>
                     <span style={S.fLabel}>販売日</span>
                     <input style={S.fInput} type="date" value={soldDate} onChange={e => setSoldDate(e.target.value)} />
                   </div>
@@ -701,7 +701,7 @@ function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
           ))}
 
           {editing ? (
-            <div style={{ marginBottom: 4 }}>
+            <div style={{ marginBottom: 4, marginTop: 28 }}>
               <div style={S.fRow}><span style={S.fLabel}>品目</span><input style={S.fInput} value={name} onChange={e => setName(e.target.value)} placeholder="品目" /></div>
               <div style={S.fRow}><span style={S.fLabel}>数量</span><input style={S.fInput} value={qty} onChange={e => setQty(e.target.value)} placeholder="数量" /></div>
               <div style={S.fRow}><span style={S.fLabel}>入荷日</span><input style={S.fInput} type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
@@ -714,7 +714,7 @@ function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
                 </select>
               </div>
               <div style={S.fRow}><span style={S.fLabel}>仕入単価</span><input style={S.fInput} type="number" value={buy} onChange={e => setBuy(e.target.value)} placeholder="0" /><span style={S.fUnit}>円/kg</span></div>
-              <div style={S.fRow}><span style={S.fLabel}>販売単価</span><input style={S.fInput} type="number" value={sell} onChange={e => setSell(e.target.value)} placeholder="0" /><span style={S.fUnit}>円/kg</span></div>
+              <div style={{ ...S.fRow, marginBottom: 28 }}><span style={S.fLabel}>販売単価</span><input style={S.fInput} type="number" value={sell} onChange={e => setSell(e.target.value)} placeholder="0" /><span style={S.fUnit}>円/kg</span></div>
               <div style={S.editBtns}>
                 <button style={S.editSave} onClick={handleSave}>保存</button>
                 <button style={S.editCancel} onClick={() => setEditing(false)}>キャンセル</button>
