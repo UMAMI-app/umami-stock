@@ -456,9 +456,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
   const [soldStoreId, setSoldStoreId] = useState("");
 
   const openSellingForm = () => {
-    // 数値部分だけセット（単位は固定表示するので分離）
-    const parsed = parseQty(item.qty);
-    setSoldQty(parsed ? String(parsed.num) : "");
+    setSoldQty("");
     setSoldPieces("");
     setSoldBuyUnit(item.buy ? String(item.buy) : "");
     setSoldSellUnit(item.sell ? String(item.sell) : "");
@@ -875,9 +873,10 @@ function BunsekiView({ sold, stores }) {
   });
 
   const tableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 13 };
-  const thStyle = { textAlign: "left", padding: "8px 10px", color: T.textMuted, fontWeight: 500, fontSize: 11,
+  const thStyle = { textAlign: "left", padding: "8px 6px", color: T.textMuted, fontWeight: 500, fontSize: 11,
     borderBottom: `1px solid rgba(81,104,42,0.15)` };
-  const tdStyle = { padding: "10px 10px", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500 };
+  const thRightStyle = { ...thStyle, textAlign: "right" };
+  const tdStyle = { padding: "10px 6px", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500 };
   const tdNumStyle = { ...tdStyle, textAlign: "right" };
 
   return (
@@ -905,12 +904,12 @@ function BunsekiView({ sold, stores }) {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div style={S.summaryItem}>
             <div style={S.summaryLabel}>売上合計</div>
-            <div style={S.summaryValue}>¥{totalSales.toLocaleString()}</div>
+            <div style={S.summaryValue}>¥{Math.floor(totalSales).toLocaleString()}</div>
           </div>
           <div style={S.summaryItem}>
             <div style={S.summaryLabel}>粗利益</div>
             <div style={{ ...S.summaryValue, ...(totalProfit >= 0 ? S.profitPos : S.profitNeg) }}>
-              ¥{totalProfit.toLocaleString()}
+              ¥{Math.floor(totalProfit).toLocaleString()}
             </div>
           </div>
         </div>
@@ -924,17 +923,17 @@ function BunsekiView({ sold, stores }) {
             <thead>
               <tr>
                 <th style={thStyle}>店舗</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
+                <th style={thRightStyle}>売上</th>
+                <th style={thRightStyle}>粗利</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(byStore).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
                 <tr key={name}>
                   <td style={tdStyle}>{name}</td>
-                  <td style={tdNumStyle}>¥{d.sales.toLocaleString()}</td>
+                  <td style={tdNumStyle}>¥{Math.floor(d.sales).toLocaleString()}</td>
                   <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                    {d.profit >= 0 ? "+" : ""}¥{d.profit.toLocaleString()}
+                    {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
               ))}
@@ -951,48 +950,17 @@ function BunsekiView({ sold, stores }) {
             <thead>
               <tr>
                 <th style={thStyle}>商品</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
+                <th style={thRightStyle}>売上</th>
+                <th style={thRightStyle}>粗利</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(byProduct).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
                 <tr key={name}>
                   <td style={tdStyle}>{name}</td>
-                  <td style={tdNumStyle}>¥{d.sales.toLocaleString()}</td>
+                  <td style={tdNumStyle}>¥{Math.floor(d.sales).toLocaleString()}</td>
                   <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                    {d.profit >= 0 ? "+" : ""}¥{d.profit.toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* 販売明細 */}
-      {filtered.length > 0 && (
-        <div style={{ ...S.formBox, marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>販売明細</div>
-          <table style={tableStyle}>
-            <thead>
-              <tr>
-                <th style={thStyle}>商品</th>
-                <th style={thStyle}>数量</th>
-                <th style={thStyle}>入数</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
-                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...filtered].sort((a, b) => (b.soldDate || "").localeCompare(a.soldDate || "")).map(item => (
-                <tr key={item.id}>
-                  <td style={tdStyle}>{item.name}</td>
-                  <td style={tdStyle}>{item.qty || "—"}</td>
-                  <td style={tdStyle}>{item.pieces || "—"}</td>
-                  <td style={tdNumStyle}>¥{Number(item.sell || 0).toLocaleString()}</td>
-                  <td style={{ ...tdNumStyle, ...(item.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                    {item.profit >= 0 ? "+" : ""}¥{Number(item.profit || 0).toLocaleString()}
+                    {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
               ))}
@@ -1106,10 +1074,10 @@ export default function App() {
       const buyUnitNum = Number(buyUnit || 0);
       const sellUnitNum = Number(sellUnit || 0);
 
-      // 金額計算（端数は四捨五入）
-      const sales = Math.round(sellUnitNum * qtyNum * 100) / 100;
-      const cost = Math.round(buyUnitNum * qtyNum * 100) / 100;
-      const profit = Math.round((sales - cost) * 100) / 100;
+      // 金額計算（小数点切り捨て）
+      const sales = Math.floor(sellUnitNum * qtyNum);
+      const cost = Math.floor(buyUnitNum * qtyNum);
+      const profit = sales - cost;
 
       const remainingQty = subtractQty(item.qty, qty);
 
@@ -1138,7 +1106,6 @@ export default function App() {
         await sbFetch("zaiko", { method: "PATCH", params: `?id=eq.${item.id}`, body: { qty: remainingQty } });
       }
 
-      setTab("sold");
       await loadAll();
     } catch (e) { showSync("⚠ 販売処理失敗: " + e.message, T.ageOld, false); }
   };
