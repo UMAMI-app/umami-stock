@@ -619,10 +619,24 @@ function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
   const [date, setDate] = useState(item.date);
   const [place, setPlace] = useState(item.place);
   const [buy, setBuy] = useState(item.buy);
+  const initSell = () => {
+    const prod = products ? products.find(p => p.name === item.name) : null;
+    return prod ? String(prod.sellPrice || "") : "";
+  };
+  const [sell, setSell] = useState(initSell);
   const dl = daysLeft(item.date);
 
   const handleSave = async () => {
     await onUpdate(item.id, { name, qty, date, place, buy: parseFloat(buy) || 0 });
+    // 販売価格をproductsテーブルに保存
+    if (sell !== "") {
+      const prod = products ? products.find(p => p.name === name) : null;
+      if (prod) {
+        await sbFetch("products", { method: "PATCH", params: `?id=eq.${prod.id}`, body: { sell_price: parseFloat(sell) || 0 } });
+      } else {
+        await sbFetch("products", { method: "POST", body: { id: Date.now(), name: name.trim(), sell_price: parseFloat(sell) || 0, sell_unit: "kg" } });
+      }
+    }
     setEditing(false);
   };
 
@@ -662,6 +676,7 @@ function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
                 <option value="佐川">佐川営業所</option>
               </select>
               <input style={S.editInput} value={buy} onChange={e => setBuy(e.target.value)} type="number" placeholder="仕入れ単価" />
+              <input style={S.editInput} value={sell} onChange={e => setSell(e.target.value)} type="number" placeholder="販売価格 (円/kg)" />
               <div style={S.editBtns}>
                 <button style={S.editSave} onClick={handleSave}>保存</button>
                 <button style={S.editCancel} onClick={() => setEditing(false)}>キャンセル</button>
@@ -1278,12 +1293,10 @@ export default function App() {
                           }}
                         />
                       </div>
-                      {nSell && (
-                        <div style={{ background: "rgba(81,104,42,0.06)", borderRadius: 14, padding: "10px 14px",
-                          fontSize: 14, color: T.green, fontWeight: 500 }}>
-                          販売価格：¥{Number(nSell).toLocaleString()}/kg
-                        </div>
-                      )}
+                      <div style={S.formGroup}>
+                        <label style={S.label}>販売価格（円/kg）</label>
+                        <input type="number" style={S.input} value={nSell} onChange={e => setNSell(e.target.value)} placeholder="0" />
+                      </div>
                       <div style={S.formGroup}>
                         <label style={S.label}>数量</label>
                         <input style={S.input} value={nQty} onChange={e => setNQty(e.target.value)} placeholder="例：50本" />
