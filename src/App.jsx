@@ -949,7 +949,7 @@ function BunsekiView({ sold, stores }) {
                   <td style={{ ...storeTdBase, textAlign: "left" }}>{truncateStore(name)}</td>
                   <td style={{ ...storeTdBase, textAlign: "center" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
                   <td style={{ ...storeTdBase, textAlign: "right", ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                    {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
+                    ¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
               ))}
@@ -981,7 +981,7 @@ function BunsekiView({ sold, stores }) {
                   <td style={{ ...prodTdBase, textAlign: "left" }}>{wrapProduct(name)}</td>
                   <td style={{ ...prodTdBase, textAlign: "center" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
                   <td style={{ ...prodTdBase, textAlign: "right", ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                    {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
+                    ¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
               ))}
