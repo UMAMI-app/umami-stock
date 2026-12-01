@@ -519,7 +519,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
 
           {selling ? (
             <div style={S.editInline}>
-              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売先店舗</div>
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>卸先</div>
               {stores.length === 0 ? (
                 <div style={{ fontSize: 13, color: T.ageOld, padding: "8px 0" }}>
                   店舗が登録されていません。店舗マスタから先に登録してください。
@@ -530,14 +530,14 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
                   {stores.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
                 </select>
               )}
-              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売数量</div>
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>数量</div>
               <input
                 style={S.editInput}
                 value={soldQty}
                 onChange={e => setSoldQty(e.target.value)}
                 placeholder={`例：1.50${getQtyUnit(item.qty) || "kg"}`}
               />
-              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>入数（本数など）</div>
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>入数</div>
               <input
                 style={S.editInput}
                 value={soldPieces}
@@ -548,21 +548,21 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
                 const unit = getQtyUnit(soldQty || item.qty);
                 const uLabel = isPcUnit(unit) ? unit || "pc" : "kg";
                 return <>
-                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>仕入単価（税抜）円/{uLabel}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>仕入単価　/{uLabel}</div>
                   <input
                     style={S.editInput}
                     value={soldBuyUnit}
                     onChange={e => setSoldBuyUnit(e.target.value)}
                     type="number"
-                    placeholder={`仕入単価 円/${uLabel}`}
+                    placeholder="0"
                   />
-                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売単価（税抜）円/{uLabel}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売単価　/{uLabel}</div>
                   <input
                     style={S.editInput}
                     value={soldSellUnit}
                     onChange={e => setSoldSellUnit(e.target.value)}
                     type="number"
-                    placeholder={`販売単価 円/${uLabel}`}
+                    placeholder="0"
                   />
                 </>;
               })()}
