@@ -845,19 +845,16 @@ function BunsekiView({ sold, stores }) {
       {/* サマリー */}
       <div style={{ ...S.summaryBox, marginBottom: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          {[
-            ["売上合計", `¥${totalSales.toLocaleString()}`, false],
-            ["仕入原価", `¥${totalCost.toLocaleString()}`, false],
-            ["粗利益", `¥${totalProfit.toLocaleString()}`, true],
-            ["粗利益率", profitRate !== "—" ? `${profitRate}%` : "—", false],
-          ].map(([label, val, isProfit]) => (
-            <div key={label} style={S.summaryItem}>
-              <div style={S.summaryLabel}>{label}</div>
-              <div style={{ ...S.summaryValue, ...(isProfit ? (totalProfit >= 0 ? S.profitPos : S.profitNeg) : {}) }}>
-                {val}
-              </div>
+          <div style={S.summaryItem}>
+            <div style={S.summaryLabel}>売上合計</div>
+            <div style={S.summaryValue}>¥{totalSales.toLocaleString()}</div>
+          </div>
+          <div style={S.summaryItem}>
+            <div style={S.summaryLabel}>粗利益</div>
+            <div style={{ ...S.summaryValue, ...(totalProfit >= 0 ? S.profitPos : S.profitNeg) }}>
+              ¥{totalProfit.toLocaleString()}
             </div>
-          ))}
+          </div>
         </div>
       </div>
 
@@ -950,6 +947,7 @@ export default function App() {
   const [nPlace, setNPlace] = useState("");
   const [nBuy, setNBuy] = useState("");
   const [nSell, setNSell] = useState("");
+  const [zaikoDesc, setZaikoDesc] = useState(false); // false=古い順(デフォルト) true=新着順
 
   const showSync = useCallback((msg, color, auto = true) => {
     setSyncMsg(msg);
@@ -1206,7 +1204,17 @@ export default function App() {
             {tab === "zaiko" && (
               <div>
                 <div style={S.sectionHead}>
-                  <div style={S.sectionTitle}>在庫</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={S.sectionTitle}>在庫</div>
+                    <button
+                      onClick={() => setZaikoDesc(v => !v)}
+                      style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 18, lineHeight: 1 }}
+                      title={zaikoDesc ? "古い順に戻す" : "新着順に並び替え"}
+                    >
+                      <span style={{ color: zaikoDesc ? T.green : T.textMuted }}>↑</span>
+                      <span style={{ color: zaikoDesc ? T.textMuted : T.green }}>↓</span>
+                    </button>
+                  </div>
                   <button style={S.btnAddCircle} onClick={() => setShowZaikoForm(v => !v)}>＋</button>
                 </div>
                 {showZaikoForm ? (
@@ -1239,7 +1247,7 @@ export default function App() {
                   <div style={S.empty}><p>在庫データなし</p></div>
                 ) : (
                   <div style={S.cardGrid}>
-                    {zaiko.map(item => (
+                    {(zaikoDesc ? [...zaiko].reverse() : zaiko).map(item => (
                       <ZaikoCard key={item.id} item={item} stores={stores} onDelete={deleteZaiko} onUpdate={updateZaiko} onSold={handleSold} />
                     ))}
                   </div>
