@@ -964,14 +964,14 @@ function BunsekiView({ sold, stores }) {
           <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>商品別</div>
           <table style={prodTableStyle}>
             <colgroup>
-              <col style={{ width: "40%" }} />
-              <col style={{ width: "30%" }} />
-              <col style={{ width: "30%" }} />
+              <col style={{ width: "34%" }} />
+              <col style={{ width: "33%" }} />
+              <col style={{ width: "33%" }} />
             </colgroup>
             <thead>
               <tr>
                 <th style={{ ...prodThBase, textAlign: "left" }}>商品</th>
-                <th style={{ ...prodThBase, textAlign: "right" }}>売上</th>
+                <th style={{ ...prodThBase, textAlign: "center" }}>売上</th>
                 <th style={{ ...prodThBase, textAlign: "right" }}>粗利</th>
               </tr>
             </thead>
@@ -979,7 +979,7 @@ function BunsekiView({ sold, stores }) {
               {Object.entries(byProduct).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
                 <tr key={name}>
                   <td style={{ ...prodTdBase, textAlign: "left" }}>{wrapProduct(name)}</td>
-                  <td style={{ ...prodTdBase, textAlign: "right" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
+                  <td style={{ ...prodTdBase, textAlign: "center" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
                   <td style={{ ...prodTdBase, textAlign: "right", ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
                     {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
                   </td>
