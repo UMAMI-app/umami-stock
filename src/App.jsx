@@ -411,7 +411,7 @@ const S = {
   // ---- 共通1行フォーム ----
   fRow: {
     display: "flex", alignItems: "center",
-    background: "#f8f8f4", borderRadius: 10, padding: "12px 14px", gap: 10, marginBottom: 6,
+    background: "#f8f8f4", borderRadius: 10, padding: "12px 14px", gap: 10, marginBottom: 14,
   },
   fLabel: { fontSize: 12, fontWeight: 500, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 },
   fInput: {
