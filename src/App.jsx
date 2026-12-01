@@ -758,12 +758,12 @@ function SoldCard({ item, onDelete, onRestore }) {
               ["販売先", item.storeName || "—"],
               ["数量", item.qty || "—"],
               ...(item.pieces ? [["入数", item.pieces]] : []),
-              [`仕入単価(/${uLabel})`, item.buyUnit ? `¥${Number(item.buyUnit).toLocaleString()}` : "—"],
-              [`販売単価(/${uLabel})`, item.sellUnit ? `¥${Number(item.sellUnit).toLocaleString()}` : "—"],
-              ["仕入原価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
-              ["売上", item.sell ? `¥${Number(item.sell).toLocaleString()}` : "—"],
+              [`仕入単価(/${uLabel})`, item.buyUnit ? `¥${Math.floor(Number(item.buyUnit)).toLocaleString()}` : "—"],
+              [`販売単価(/${uLabel})`, item.sellUnit ? `¥${Math.floor(Number(item.sellUnit)).toLocaleString()}` : "—"],
+              ["仕入原価", item.buy ? `¥${Math.floor(Number(item.buy)).toLocaleString()}` : "—"],
+              ["売上", item.sell ? `¥${Math.floor(Number(item.sell)).toLocaleString()}` : "—"],
               ["粗利", <span style={item.profit > 0 ? S.profitPos : item.profit < 0 ? S.profitNeg : {}}>
-                {item.profit >= 0 ? "+¥" : "¥"}{Number(item.profit).toLocaleString()}
+                ¥{Math.floor(Number(item.profit)).toLocaleString()}
               </span>],
               ["販売日", formatDate(item.soldDate)],
             ];
@@ -1399,12 +1399,12 @@ export default function App() {
                     <div style={S.summaryGrid}>
                       <div style={S.summaryItem}>
                         <div style={S.summaryLabel}>{soldSummaryMode === "month" ? "今月売上" : "今週売上"}</div>
-                        <div style={S.summaryValue}>¥{summary.sales.toLocaleString()}</div>
+                        <div style={S.summaryValue}>¥{Math.floor(summary.sales).toLocaleString()}</div>
                       </div>
                       <div style={S.summaryItem}>
                         <div style={S.summaryLabel}>{soldSummaryMode === "month" ? "今月粗利" : "今週粗利"}</div>
                         <div style={{ ...S.summaryValue, ...(summary.profit >= 0 ? S.profitPos : S.profitNeg) }}>
-                          ¥{summary.profit.toLocaleString()}
+                          ¥{Math.floor(summary.profit).toLocaleString()}
                         </div>
                       </div>
                     </div>
