@@ -529,7 +529,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
                 const uLabel = isPcUnit(qtyUnit) ? qtyUnit : "kg";
                 const rowStyle = {
                   display: "flex", alignItems: "center",
-                  background: "#f8f8f4", borderRadius: 10, padding: "8px 12px", gap: 8,
+                  background: "#f8f8f4", borderRadius: 10, padding: "12px 14px", gap: 12, marginBottom: 4,
                 };
                 const labelStyle = { fontSize: 12, fontWeight: 500, color: T.textMuted, whiteSpace: "nowrap", minWidth: 60 };
                 const valInputStyle = {
@@ -605,9 +605,13 @@ function NyukaNameInput({ value, products, onChange }) {
     : [];
 
   return (
-    <div style={{ position: "relative" }}>
+    <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
       <input
-        style={S.input}
+        style={{
+          width: "100%", border: "none", background: "transparent", textAlign: "center",
+          fontSize: 14, color: T.textMain, fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+          outline: "none", padding: 0, boxSizing: "border-box",
+        }}
         value={value}
         onChange={e => onChange(e.target.value, undefined)}
         onFocus={() => setFocused(true)}
@@ -1354,45 +1358,70 @@ export default function App() {
                 </div>
                 {showNyukaForm ? (
                   <div style={S.formBox}>
-                    <div style={S.formGrid}>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>品目</label>
-                        <NyukaNameInput
-                          value={nName}
-                          products={products}
-                          onChange={(name, sellPrice) => {
-                            setNName(name);
-                            if (sellPrice !== undefined) setNSell(String(sellPrice));
-                          }}
-                        />
-                      </div>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>販売単価</label>
-                        <input type="number" style={S.input} value={nSell} onChange={e => setNSell(e.target.value)} placeholder="0" />
-                      </div>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>数量</label>
-                        <input style={S.input} value={nQty} onChange={e => setNQty(e.target.value)} placeholder="例：50本" />
-                      </div>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>入荷日</label>
-                        <input type="date" style={S.input} value={nDate} onChange={e => setNDate(e.target.value)} />
-                      </div>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>受取場所</label>
-                        <select style={S.select} value={nPlace} onChange={e => setNPlace(e.target.value)}>
-                          <option value="">選択してください</option>
-                          <option value="市場">市場</option>
-                          <option value="ヤマト">ヤマト</option>
-                          <option value="佐川">佐川</option>
-                        </select>
-                      </div>
-                      <div style={S.formGroup}>
-                        <label style={S.label}>仕入れ単価</label>
-                        <input type="number" style={S.input} value={nBuy} onChange={e => setNBuy(e.target.value)} placeholder="0" />
-                      </div>
-                      <button style={S.btnPrimary} onClick={addNyuka}>追加する</button>
-                    </div>
+                    {(() => {
+                      const nRowStyle = {
+                        display: "flex", alignItems: "center",
+                        background: "#f8f8f4", borderRadius: 10, padding: "12px 14px", gap: 12, marginBottom: 4,
+                      };
+                      const nLabelStyle = { fontSize: 12, fontWeight: 500, color: T.textMuted, whiteSpace: "nowrap", minWidth: 60 };
+                      const nValStyle = {
+                        flex: 1, border: "none", background: "transparent", textAlign: "center",
+                        fontSize: 14, color: T.textMain, fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+                        outline: "none", minWidth: 0,
+                      };
+                      const nUnitStyle = { fontSize: 13, color: T.textMuted, whiteSpace: "nowrap" };
+                      return (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+                          {/* 品目（オートコンプリート） */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>品目</span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <NyukaNameInput
+                                value={nName}
+                                products={products}
+                                onChange={(name, sellPrice) => {
+                                  setNName(name);
+                                  if (sellPrice !== undefined) setNSell(String(sellPrice));
+                                }}
+                              />
+                            </div>
+                          </div>
+                          {/* 数量 */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>数量</span>
+                            <input style={nValStyle} value={nQty} onChange={e => setNQty(e.target.value)} placeholder="例：50" />
+                          </div>
+                          {/* 入荷日 */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>入荷日</span>
+                            <input style={nValStyle} type="date" value={nDate} onChange={e => setNDate(e.target.value)} />
+                          </div>
+                          {/* 受取場所 */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>受取場所</span>
+                            <select style={{ ...nValStyle, textAlign: "center" }} value={nPlace} onChange={e => setNPlace(e.target.value)}>
+                              <option value="">選択</option>
+                              <option value="市場">市場</option>
+                              <option value="ヤマト">ヤマト</option>
+                              <option value="佐川">佐川</option>
+                            </select>
+                          </div>
+                          {/* 仕入れ単価 */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>仕入単価</span>
+                            <input style={nValStyle} type="number" value={nBuy} onChange={e => setNBuy(e.target.value)} placeholder="0" />
+                            <span style={nUnitStyle}>円/kg</span>
+                          </div>
+                          {/* 販売単価 */}
+                          <div style={nRowStyle}>
+                            <span style={nLabelStyle}>販売単価</span>
+                            <input style={nValStyle} type="number" value={nSell} onChange={e => setNSell(e.target.value)} placeholder="0" />
+                            <span style={nUnitStyle}>円/kg</span>
+                          </div>
+                          <button style={{ ...S.btnPrimary, marginTop: 8 }} onClick={addNyuka}>追加する</button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : nyuka.length === 0 ? (
                   <div style={S.empty}><p>入荷予定データなし</p></div>
