@@ -872,12 +872,23 @@ function BunsekiView({ sold, stores }) {
     byProduct[key].profit += Number(item.profit || 0);
   });
 
-  const tableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 13 };
-  const thStyle = { textAlign: "left", padding: "8px 6px", color: T.textMuted, fontWeight: 500, fontSize: 11,
+  // 店舗名：5文字超は省略
+  const truncateStore = (s) => s.length > 5 ? s.slice(0, 5) + "…" : s;
+  // 商品名：8文字超は折り返し用に分割
+  const wrapProduct = (s) => s.length > 8 ? <>{s.slice(0, 8)}<br />{s.slice(8)}</> : s;
+
+  // 店舗別テーブル：店舗(左) | 売上(中央) | 粗利(右)、左右パディング均等
+  const storeTableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 13, tableLayout: "fixed" };
+  const storeThBase = { padding: "8px 0", color: T.textMuted, fontWeight: 500, fontSize: 11,
     borderBottom: `1px solid rgba(81,104,42,0.15)` };
-  const thRightStyle = { ...thStyle, textAlign: "right" };
-  const tdStyle = { padding: "10px 6px", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500 };
-  const tdNumStyle = { ...tdStyle, textAlign: "right" };
+  const storeTdBase = { padding: "10px 0", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500 };
+
+  // 商品別テーブル：商品(左) | 売上(右寄り) | 粗利(右端)
+  const prodTableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 13, tableLayout: "fixed" };
+  const prodThBase = { padding: "8px 0", color: T.textMuted, fontWeight: 500, fontSize: 11,
+    borderBottom: `1px solid rgba(81,104,42,0.15)` };
+  const prodTdBase = { padding: "10px 0", borderBottom: `1px solid rgba(81,104,42,0.08)`, color: T.green, fontWeight: 500,
+    verticalAlign: "top" };
 
   return (
     <div>
@@ -919,20 +930,25 @@ function BunsekiView({ sold, stores }) {
       {Object.keys(byStore).length > 0 && (
         <div style={{ ...S.formBox, marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>店舗別</div>
-          <table style={tableStyle}>
+          <table style={storeTableStyle}>
+            <colgroup>
+              <col style={{ width: "34%" }} />
+              <col style={{ width: "33%" }} />
+              <col style={{ width: "33%" }} />
+            </colgroup>
             <thead>
               <tr>
-                <th style={thStyle}>店舗</th>
-                <th style={thRightStyle}>売上</th>
-                <th style={thRightStyle}>粗利</th>
+                <th style={{ ...storeThBase, textAlign: "left" }}>店舗</th>
+                <th style={{ ...storeThBase, textAlign: "center" }}>売上</th>
+                <th style={{ ...storeThBase, textAlign: "right" }}>粗利</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(byStore).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
                 <tr key={name}>
-                  <td style={tdStyle}>{name}</td>
-                  <td style={tdNumStyle}>¥{Math.floor(d.sales).toLocaleString()}</td>
-                  <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
+                  <td style={{ ...storeTdBase, textAlign: "left" }}>{truncateStore(name)}</td>
+                  <td style={{ ...storeTdBase, textAlign: "center" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
+                  <td style={{ ...storeTdBase, textAlign: "right", ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
                     {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
@@ -946,20 +962,25 @@ function BunsekiView({ sold, stores }) {
       {Object.keys(byProduct).length > 0 && (
         <div style={{ ...S.formBox, marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>商品別</div>
-          <table style={tableStyle}>
+          <table style={prodTableStyle}>
+            <colgroup>
+              <col style={{ width: "40%" }} />
+              <col style={{ width: "30%" }} />
+              <col style={{ width: "30%" }} />
+            </colgroup>
             <thead>
               <tr>
-                <th style={thStyle}>商品</th>
-                <th style={thRightStyle}>売上</th>
-                <th style={thRightStyle}>粗利</th>
+                <th style={{ ...prodThBase, textAlign: "left" }}>商品</th>
+                <th style={{ ...prodThBase, textAlign: "right" }}>売上</th>
+                <th style={{ ...prodThBase, textAlign: "right" }}>粗利</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(byProduct).sort((a, b) => b[1].sales - a[1].sales).map(([name, d]) => (
                 <tr key={name}>
-                  <td style={tdStyle}>{name}</td>
-                  <td style={tdNumStyle}>¥{Math.floor(d.sales).toLocaleString()}</td>
-                  <td style={{ ...tdNumStyle, ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
+                  <td style={{ ...prodTdBase, textAlign: "left" }}>{wrapProduct(name)}</td>
+                  <td style={{ ...prodTdBase, textAlign: "right" }}>¥{Math.floor(d.sales).toLocaleString()}</td>
+                  <td style={{ ...prodTdBase, textAlign: "right", ...(d.profit >= 0 ? S.profitPos : S.profitNeg) }}>
                     {d.profit >= 0 ? "+" : ""}¥{Math.floor(d.profit).toLocaleString()}
                   </td>
                 </tr>
