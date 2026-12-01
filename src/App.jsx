@@ -78,6 +78,7 @@ const toSold = r => ({
   storeId: r.store_id || null,
   storeName: r.store_name || "",
   soldDate: r.sold_date || "",
+  pieces: r.pieces || "",     // 入数（本数など）
 });
 
 const toStore = r => ({
@@ -102,6 +103,18 @@ function parseQty(qtyStr) {
 function getQtyUnit(qtyStr) {
   const p = parseQty(qtyStr);
   return p ? p.unit : "";
+}
+
+// pc/個/本 などの個数単位かどうか
+function isPcUnit(unit) {
+  return /^(pc|個|本|枚|袋|箱|パック|ケース|玉|束|尾|匹|羽|頭)$/i.test((unit || "").trim());
+}
+
+// 単位に合わせた価格ラベル（例: ¥1,200/pc, ¥800/kg）
+function priceLabel(price, unit) {
+  if (!price) return "—";
+  const u = isPcUnit(unit) ? (unit || "pc") : "kg";
+  return `¥${Number(price).toLocaleString()}/${u}`;
 }
 
 // 整数演算（0.01単位 = 100倍）で浮動小数点誤差を排除
@@ -424,14 +437,15 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
   const [buyDate, setBuyDate] = useState(item.buyDate);
   const [selling, setSelling] = useState(false);
   const [soldQty, setSoldQty] = useState("");
+  const [soldPieces, setSoldPieces] = useState("");
   const [soldBuyUnit, setSoldBuyUnit] = useState("");
   const [soldSellUnit, setSoldSellUnit] = useState("");
   const [soldDate, setSoldDate] = useState(new Date().toISOString().slice(0, 10));
   const [soldStoreId, setSoldStoreId] = useState("");
 
   const openSellingForm = () => {
-    const unit = getQtyUnit(item.qty);
     setSoldQty(item.qty || "");
+    setSoldPieces("");
     setSoldBuyUnit(item.buy ? String(item.buy) : "");
     setSoldSellUnit(item.sell ? String(item.sell) : "");
     setSoldDate(new Date().toISOString().slice(0, 10));
@@ -452,6 +466,7 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
     const store = stores.find(s => String(s.id) === soldStoreId);
     onSold(item, {
       qty: soldQty,
+      pieces: soldPieces,
       buyUnit: parseFloat(soldBuyUnit) || 0,
       sellUnit: parseFloat(soldSellUnit) || 0,
       soldDate,
@@ -522,22 +537,35 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
                 onChange={e => setSoldQty(e.target.value)}
                 placeholder={`例：1.50${getQtyUnit(item.qty) || "kg"}`}
               />
-              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>仕入単価（税抜）</div>
+              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>入数（本数など）</div>
               <input
                 style={S.editInput}
-                value={soldBuyUnit}
-                onChange={e => setSoldBuyUnit(e.target.value)}
-                type="number"
-                placeholder="仕入単価"
+                value={soldPieces}
+                onChange={e => setSoldPieces(e.target.value)}
+                placeholder="例：20本"
               />
-              <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売単価（税抜）</div>
-              <input
-                style={S.editInput}
-                value={soldSellUnit}
-                onChange={e => setSoldSellUnit(e.target.value)}
-                type="number"
-                placeholder="販売単価"
-              />
+              {(() => {
+                const unit = getQtyUnit(soldQty || item.qty);
+                const uLabel = isPcUnit(unit) ? unit || "pc" : "kg";
+                return <>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>仕入単価（税抜）円/{uLabel}</div>
+                  <input
+                    style={S.editInput}
+                    value={soldBuyUnit}
+                    onChange={e => setSoldBuyUnit(e.target.value)}
+                    type="number"
+                    placeholder={`仕入単価 円/${uLabel}`}
+                  />
+                  <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売単価（税抜）円/{uLabel}</div>
+                  <input
+                    style={S.editInput}
+                    value={soldSellUnit}
+                    onChange={e => setSoldSellUnit(e.target.value)}
+                    type="number"
+                    placeholder={`販売単価 円/${uLabel}`}
+                  />
+                </>;
+              })()}
               <div style={{ fontSize: 12, fontWeight: 500, color: T.textMuted, letterSpacing: "0.08em" }}>販売日</div>
               <input
                 style={S.editInput}
@@ -657,7 +685,7 @@ function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
               ["入荷日", formatDate(item.date)],
               ["受取場所", item.place === "市場" ? "尼崎市場" : item.place === "ヤマト" ? "ヤマト" : item.place === "佐川" ? "佐川" : item.place || "—"],
               ["仕入れ単価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
-              ["販売価格", prod && prod.sellPrice ? `¥${Number(prod.sellPrice).toLocaleString()}/kg` : "—"],
+              ["販売価格", prod && prod.sellPrice ? priceLabel(prod.sellPrice, getQtyUnit(item.qty)) : "—"],
             ];
           })().map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
@@ -714,19 +742,24 @@ function SoldCard({ item, onDelete, onRestore }) {
       }
       detailContent={
         <>
-          {[
-            ["商品名", item.name || "—"],
-            ["販売先", item.storeName || "—"],
-            ["数量", item.qty || "—"],
-            ["仕入単価", item.buyUnit ? `¥${Number(item.buyUnit).toLocaleString()}` : "—"],
-            ["販売単価", item.sellUnit ? `¥${Number(item.sellUnit).toLocaleString()}` : "—"],
-            ["仕入原価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
-            ["売上", item.sell ? `¥${Number(item.sell).toLocaleString()}` : "—"],
-            ["粗利", <span style={item.profit > 0 ? S.profitPos : item.profit < 0 ? S.profitNeg : {}}>
-              {item.profit >= 0 ? "+¥" : "¥"}{Number(item.profit).toLocaleString()}
-            </span>],
-            ["販売日", formatDate(item.soldDate)],
-          ].map(([k, v], i, a) => (
+          {(() => {
+            const unit = getQtyUnit(item.qty);
+            const uLabel = isPcUnit(unit) ? unit || "pc" : "kg";
+            return [
+              ["商品名", item.name || "—"],
+              ["販売先", item.storeName || "—"],
+              ["数量", item.qty || "—"],
+              ...(item.pieces ? [["入数", item.pieces]] : []),
+              [`仕入単価(/${uLabel})`, item.buyUnit ? `¥${Number(item.buyUnit).toLocaleString()}` : "—"],
+              [`販売単価(/${uLabel})`, item.sellUnit ? `¥${Number(item.sellUnit).toLocaleString()}` : "—"],
+              ["仕入原価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
+              ["売上", item.sell ? `¥${Number(item.sell).toLocaleString()}` : "—"],
+              ["粗利", <span style={item.profit > 0 ? S.profitPos : item.profit < 0 ? S.profitNeg : {}}>
+                {item.profit >= 0 ? "+¥" : "¥"}{Number(item.profit).toLocaleString()}
+              </span>],
+              ["販売日", formatDate(item.soldDate)],
+            ];
+          })().map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
               <span style={S.dk}>{k}</span><span style={S.dv}>{v}</span>
             </div>
@@ -927,6 +960,37 @@ function BunsekiView({ sold, stores }) {
         </div>
       )}
 
+      {/* 販売明細 */}
+      {filtered.length > 0 && (
+        <div style={{ ...S.formBox, marginBottom: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>販売明細</div>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>商品</th>
+                <th style={thStyle}>数量</th>
+                <th style={thStyle}>入数</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>売上</th>
+                <th style={{ ...thStyle, textAlign: "right" }}>粗利</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...filtered].sort((a, b) => (b.soldDate || "").localeCompare(a.soldDate || "")).map(item => (
+                <tr key={item.id}>
+                  <td style={tdStyle}>{item.name}</td>
+                  <td style={tdStyle}>{item.qty || "—"}</td>
+                  <td style={tdStyle}>{item.pieces || "—"}</td>
+                  <td style={tdNumStyle}>¥{Number(item.sell || 0).toLocaleString()}</td>
+                  <td style={{ ...tdNumStyle, ...(item.profit >= 0 ? S.profitPos : S.profitNeg) }}>
+                    {item.profit >= 0 ? "+" : ""}¥{Number(item.profit || 0).toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {filtered.length === 0 && (
         <div style={S.empty}><p>該当する販売データがありません</p></div>
       )}
@@ -1022,7 +1086,7 @@ export default function App() {
   };
 
   // ---- 販売処理（0.01kg精度・単価・店舗対応） ----
-  const handleSold = async (item, { qty, buyUnit, sellUnit, soldDate, storeId, storeName }) => {
+  const handleSold = async (item, { qty, pieces, buyUnit, sellUnit, soldDate, storeId, storeName }) => {
     if (!qty.trim()) return alert("販売数量を入力してください");
     if (!confirm(`「${item.name}」を販売済みにしますか？`)) return;
     showSync("販売処理中...", T.textMuted, false);
@@ -1046,6 +1110,7 @@ export default function App() {
           source_id: item.id,
           name: item.name,
           qty,
+          pieces: pieces || null,
           buy: cost,
           sell: sales,
           profit,
