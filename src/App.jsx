@@ -932,9 +932,9 @@ function BunsekiView({ sold, stores }) {
           <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>店舗別</div>
           <table style={storeTableStyle}>
             <colgroup>
+              <col style={{ width: "42%" }} />
               <col style={{ width: "34%" }} />
-              <col style={{ width: "33%" }} />
-              <col style={{ width: "33%" }} />
+              <col style={{ width: "24%" }} />
             </colgroup>
             <thead>
               <tr>
@@ -964,9 +964,9 @@ function BunsekiView({ sold, stores }) {
           <div style={{ fontSize: 13, fontWeight: 600, color: T.green, marginBottom: 10 }}>商品別</div>
           <table style={prodTableStyle}>
             <colgroup>
+              <col style={{ width: "42%" }} />
               <col style={{ width: "34%" }} />
-              <col style={{ width: "33%" }} />
-              <col style={{ width: "33%" }} />
+              <col style={{ width: "24%" }} />
             </colgroup>
             <thead>
               <tr>
