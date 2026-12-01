@@ -85,6 +85,13 @@ const toStore = r => ({
   name: r.name,
 });
 
+const toProduct = r => ({
+  id: r.id,
+  name: r.name,
+  sellPrice: r.sell_price || 0,
+  sellUnit: r.sell_unit || "kg",
+});
+
 // ---- 数量ユーティリティ（0.01kg精度・整数演算） ----
 function parseQty(qtyStr) {
   const match = String(qtyStr || "").trim().match(/^([\d.]+)(.*)$/);
@@ -131,6 +138,23 @@ function addQty(currentQty, restoreQty) {
   if (current.unit !== restore.unit) return currentQty || restore;
   const total = toInt(current.num) + toInt(restore.num);
   return `${fromInt(total)}${current.unit}`;
+}
+
+// ---- カナ/かな変換・あいまい検索 ----
+function toHiragana(str) {
+  return str.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+function toKatakana(str) {
+  return str.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+}
+function normalizeForSearch(str) {
+  return toHiragana(str.toLowerCase());
+}
+function matchProduct(productName, query) {
+  if (!query) return true;
+  const nProduct = normalizeForSearch(productName);
+  const nQuery = normalizeForSearch(query);
+  return nProduct.includes(nQuery);
 }
 
 // ---- 日付ユーティリティ ----
@@ -537,8 +561,58 @@ function ZaikoCard({ item, stores, onDelete, onUpdate, onSold }) {
   );
 }
 
+// ---- 品目オートコンプリート入力 ----
+function NyukaNameInput({ value, products, onChange }) {
+  const [focused, setFocused] = useState(false);
+  const candidates = focused && value
+    ? products.filter(p => matchProduct(p.name, value)).slice(0, 8)
+    : [];
+
+  return (
+    <div style={{ position: "relative" }}>
+      <input
+        style={S.input}
+        value={value}
+        onChange={e => onChange(e.target.value, undefined)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setTimeout(() => setFocused(false), 150)}
+        placeholder="例：インゲン…"
+        autoComplete="off"
+      />
+      {candidates.length > 0 && (
+        <div style={{
+          position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100,
+          background: "#fff", borderRadius: 16, boxShadow: "0 4px 20px rgba(81,104,42,0.18)",
+          border: `1.5px solid ${T.softBorder}`, overflow: "hidden", marginTop: 4,
+        }}>
+          {candidates.map(p => (
+            <div
+              key={p.id}
+              onMouseDown={() => onChange(p.name, p.sellPrice)}
+              style={{
+                padding: "12px 16px", cursor: "pointer", fontSize: 15, color: T.green,
+                fontWeight: 500, display: "flex", justifyContent: "space-between",
+                alignItems: "center", borderBottom: `1px solid rgba(81,104,42,0.08)`,
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = "rgba(81,104,42,0.06)"}
+              onMouseLeave={e => e.currentTarget.style.background = ""}
+            >
+              <span>{p.name}</span>
+              {p.sellPrice > 0 && (
+                <span style={{ fontSize: 12, color: T.textMuted, fontWeight: 400 }}>
+                  ¥{p.sellPrice.toLocaleString()}/kg
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---- 入荷予定カード ----
-function NyukaCard({ item, onDelete, onUpdate, onNyukazumi }) {
+function NyukaCard({ item, products, onDelete, onUpdate, onNyukazumi }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(item.name);
   const [qty, setQty] = useState(item.qty);
@@ -563,11 +637,15 @@ function NyukaCard({ item, onDelete, onUpdate, onNyukazumi }) {
       }
       detailContent={
         <>
-          {[
-            ["入荷日", formatDate(item.date)],
-            ["受取場所", item.place === "市場" ? "尼崎市場" : item.place === "ヤマト" ? "ヤマト" : item.place === "佐川" ? "佐川" : item.place || "—"],
-            ["仕入れ単価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
-          ].map(([k, v], i, a) => (
+          {(() => {
+            const prod = products ? products.find(p => p.name === item.name) : null;
+            return [
+              ["入荷日", formatDate(item.date)],
+              ["受取場所", item.place === "市場" ? "尼崎市場" : item.place === "ヤマト" ? "ヤマト" : item.place === "佐川" ? "佐川" : item.place || "—"],
+              ["仕入れ単価", item.buy ? `¥${Number(item.buy).toLocaleString()}` : "—"],
+              ["販売価格", prod && prod.sellPrice ? `¥${Number(prod.sellPrice).toLocaleString()}/kg` : "—"],
+            ];
+          })().map(([k, v], i, a) => (
             <div key={k} style={{ ...S.detailRow, borderBottom: i === a.length - 1 ? "none" : undefined }}>
               <span style={S.dk}>{k}</span><span style={S.dv}>{v}</span>
             </div>
@@ -851,6 +929,7 @@ export default function App() {
   const [nyuka, setNyuka] = useState([]);
   const [sold, setSold] = useState([]);
   const [stores, setStores] = useState([]);
+  const [products, setProducts] = useState([]);
   const [soldSummaryMode, setSoldSummaryMode] = useState("month");
 
   const [syncMsg, setSyncMsg] = useState("読み込み中...");
@@ -870,6 +949,7 @@ export default function App() {
   const [nDate, setNDate] = useState("");
   const [nPlace, setNPlace] = useState("");
   const [nBuy, setNBuy] = useState("");
+  const [nSell, setNSell] = useState("");
 
   const showSync = useCallback((msg, color, auto = true) => {
     setSyncMsg(msg);
@@ -880,16 +960,18 @@ export default function App() {
   const loadAll = useCallback(async () => {
     showSync("読み込み中...", T.textMuted, false);
     try {
-      const [z, n, s, st] = await Promise.all([
+      const [z, n, s, st, pr] = await Promise.all([
         sbFetch("zaiko", { params: "?order=id.asc" }),
         sbFetch("nyuka", { params: "?order=date.asc" }),
         sbFetch("sold", { params: "?order=sold_date.desc" }),
         sbFetch("stores", { params: "?order=id.asc" }),
+        sbFetch("products", { params: "?order=name.asc" }),
       ]);
       setZaiko(z.map(toZaiko));
       setNyuka(n.map(toNyuka));
       setSold(s.map(toSold));
       setStores(st.map(toStore));
+      setProducts(pr.map(toProduct));
       showSync("✓ 同期済み", T.ageFresh);
     } catch (e) {
       showSync("⚠ 読み込み失敗: " + e.message, T.ageOld, false);
@@ -979,11 +1061,26 @@ export default function App() {
     if (!nPlace) return alert("受取場所を選択してください");
     showSync("保存中...", T.textMuted, false);
     try {
+      // 品目マスタに未登録なら自動追加（蓄積）
+      const exists = products.find(p => p.name === nName.trim());
+      if (!exists) {
+        await sbFetch("products", {
+          method: "POST",
+          body: { id: Date.now(), name: nName.trim(), sell_price: parseFloat(nSell) || 0, sell_unit: "kg" },
+        });
+      } else if (nSell && parseFloat(nSell) !== exists.sellPrice) {
+        // 販売価格が変わっていたら更新
+        await sbFetch("products", {
+          method: "PATCH",
+          params: `?id=eq.${exists.id}`,
+          body: { sell_price: parseFloat(nSell) },
+        });
+      }
       await sbFetch("nyuka", {
         method: "POST",
-        body: { id: Date.now(), name: nName, qty: nQty, date: nDate, place: nPlace, buy: parseFloat(nBuy) || 0 },
+        body: { id: Date.now() + 1, name: nName.trim(), qty: nQty, date: nDate, place: nPlace, buy: parseFloat(nBuy) || 0 },
       });
-      setNName(""); setNQty(""); setNDate(""); setNPlace(""); setNBuy("");
+      setNName(""); setNQty(""); setNDate(""); setNPlace(""); setNBuy(""); setNSell("");
       setShowNyukaForm(false);
       await loadAll();
     } catch (e) { showSync("⚠ 保存失敗: " + e.message, T.ageOld, false); }
@@ -1164,8 +1261,21 @@ export default function App() {
                     <div style={S.formGrid}>
                       <div style={S.formGroup}>
                         <label style={S.label}>品目</label>
-                        <input style={S.input} value={nName} onChange={e => setNName(e.target.value)} placeholder="例：とうもろこし…" />
+                        <NyukaNameInput
+                          value={nName}
+                          products={products}
+                          onChange={(name, sellPrice) => {
+                            setNName(name);
+                            if (sellPrice !== undefined) setNSell(String(sellPrice));
+                          }}
+                        />
                       </div>
+                      {nSell && (
+                        <div style={{ background: "rgba(81,104,42,0.06)", borderRadius: 14, padding: "10px 14px",
+                          fontSize: 14, color: T.green, fontWeight: 500 }}>
+                          販売価格：¥{Number(nSell).toLocaleString()}/kg
+                        </div>
+                      )}
                       <div style={S.formGroup}>
                         <label style={S.label}>数量</label>
                         <input style={S.input} value={nQty} onChange={e => setNQty(e.target.value)} placeholder="例：50本" />
@@ -1195,7 +1305,7 @@ export default function App() {
                 ) : (
                   <div style={S.cardGrid}>
                     {nyuka.map(item => (
-                      <NyukaCard key={item.id} item={item} onDelete={deleteNyuka} onUpdate={updateNyuka} onNyukazumi={handleNyukazumi} />
+                      <NyukaCard key={item.id} item={item} products={products} onDelete={deleteNyuka} onUpdate={updateNyuka} onNyukazumi={handleNyukazumi} />
                     ))}
                   </div>
                 )}
